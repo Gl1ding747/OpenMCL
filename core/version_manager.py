@@ -1,9 +1,10 @@
-﻿import os
+import os
 import json
 import re
 import time
 import socket
 import requests
+from core.user_agent import USER_AGENT
 
 VERSION_MANIFEST_URL = "https://bmclapi2.bangbang93.com/mc/game/version_manifest_v2.json"
 LAUNCHERMETA_ORIGINS = [
@@ -164,7 +165,8 @@ class VersionManager:
             dl_timeout = (10, 30) if is_fallback else timeout
             for attempt in range(max_attempts):
                 try:
-                    resp = requests.get(try_url, timeout=dl_timeout, stream=stream, verify=False)
+                    resp = requests.get(try_url, timeout=dl_timeout, stream=stream, verify=False,
+                                        headers={"User-Agent": USER_AGENT})
                     resp.raise_for_status()
                     return resp
                 except (requests.ConnectionError, requests.Timeout,
@@ -187,24 +189,47 @@ class VersionManager:
                 "https://launchermeta.fastmcmirror.org/mc/game/version_manifest_v2.json"]
         last_err = None
         for url in urls:
-            for attempt in range(3):
+            try:
+                resp = requests.get(url, timeout=12, verify=False, headers={"User-Agent": USER_AGENT})
+                resp.raise_for_status()
+                if not resp.text.strip():
+                    raise RuntimeError("Empty response from " + url)
+                self._version_manifest = resp.json()
                 try:
-                    resp = requests.get(url, timeout=30, verify=False)
-                    resp.raise_for_status()
-                    if not resp.text.strip():
-                        raise RuntimeError("Empty response from " + url)
-                    self._version_manifest = resp.json()
-                    return self._version_manifest
-                except Exception as e:
-                    last_err = e
-                    if attempt < 2:
-                        import time
-                        time.sleep(1)
+                    with open(self._manifest_cache_path(), "w", encoding="utf-8") as f:
+                        json.dump(self._version_manifest, f)
+                except Exception:
+                    pass
+                return self._version_manifest
+            except Exception as e:
+                last_err = e
+                continue
+        cached = self._load_manifest_cache()
+        if cached is not None:
+            self._version_manifest = cached
+            return self._version_manifest
         raise last_err or RuntimeError("All mirrors failed for version manifest")
+
+    def _manifest_cache_path(self):
+        return os.path.join(self.minecraft_dir, "version_manifest_v2.json")
+
+    def _load_manifest_cache(self):
+        try:
+            with open(self._manifest_cache_path(), "r", encoding="utf-8") as f:
+                data = json.load(f)
+            if isinstance(data, dict) and data.get("versions"):
+                return data
+        except Exception:
+            pass
+        return None
 
     def get_version_list(self):
         if self._version_manifest is None:
-            self.fetch_version_manifest()
+            cached = self._load_manifest_cache()
+            if cached is not None:
+                self._version_manifest = cached
+            else:
+                self.fetch_version_manifest()
         return self._version_manifest.get("versions", [])
 
     def get_latest_release(self):
@@ -388,7 +413,7 @@ class VersionManager:
             if not try_url:
                 continue
             try:
-                r = _requests.get(try_url, timeout=30)
+                r = _requests.get(try_url, timeout=30, headers={"User-Agent": USER_AGENT})
                 if r.status_code == 200:
                     break
             except Exception:

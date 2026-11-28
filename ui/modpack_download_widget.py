@@ -1,4 +1,5 @@
 import os
+import re
 import json
 from PyQt5.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QLineEdit,
                              QPushButton, QLabel, QListWidget, QListWidgetItem,
@@ -12,6 +13,10 @@ from ui.mod_download_widget import (ModSearchThread, ModPageView,
                                     ModpackInstallThread, DOWNLOAD_CACHE,
                                     IconLoadThread, _extract_base)
 import shutil
+
+from core.user_agent import USER_AGENT
+from ui.side_panel import (curseforge_api, curseforge_file_url,
+                           curseforge_cdn_url)
 
 
 class ModpackDownloadWidget(QWidget):
@@ -51,6 +56,12 @@ class ModpackDownloadWidget(QWidget):
         self.search_input.setPlaceholderText("Search modpacks on Modrinth...")
         self.search_input.returnPressed.connect(self._on_search)
         top_row.addWidget(self.search_input, 1)
+
+        self.source_combo = QComboBox()
+        self.source_combo.addItem("Modrinth", "modrinth")
+        self.source_combo.addItem("CurseForge", "curseforge")
+        self.source_combo.currentIndexChanged.connect(self._on_source_changed)
+        top_row.addWidget(self.source_combo)
 
         self.version_filter = QComboBox()
         self.version_filter.setEditable(True)
@@ -142,6 +153,10 @@ class ModpackDownloadWidget(QWidget):
     def _load_popular(self):
         try:
             mc_version = self.version_filter.currentData()
+            if self._current_source() == "curseforge":
+                self.status_label.setText("Loading popular CurseForge modpacks...")
+                self._cf_search("")
+                return
             self.status_label.setText("Loading popular modpacks...")
 
             self._auto_load = True
@@ -172,6 +187,25 @@ class ModpackDownloadWidget(QWidget):
             if idx >= 0:
                 self.version_filter.setCurrentIndex(idx)
 
+    def _current_source(self):
+        return self.source_combo.currentData() or "modrinth"
+
+    def _on_source_changed(self):
+        self._current_project = None
+        self._current_versions = []
+        self._current_selected_idx = 0
+        self.result_list.clear()
+        self.version_list.clear()
+        self.version_desc_label.setText("")
+        if self._current_source() == "curseforge":
+            self.search_input.setPlaceholderText("Search modpacks on CurseForge...")
+            self.status_label.setText("Loading popular CurseForge modpacks...")
+        else:
+            self.search_input.setPlaceholderText("Search modpacks on Modrinth...")
+            self.status_label.setText("Loading popular modpacks...")
+        self._is_initial_loaded = False
+        self._ensure_initial_load()
+
     def _on_filter_changed(self):
         if not self._is_initial_loaded:
             return
@@ -180,6 +214,12 @@ class ModpackDownloadWidget(QWidget):
     def _on_search(self):
         query = self.search_input.text().strip()
         mc_version = self.version_filter.currentData()
+        if self._current_source() == "curseforge":
+            self.status_label.setText("Searching CurseForge...")
+            self.result_list.clear()
+            self._results = []
+            self._cf_search(query)
+            return
         self.status_label.setText("Searching...")
         self.result_list.clear()
         self._results = []
@@ -192,6 +232,60 @@ class ModpackDownloadWidget(QWidget):
         self._search_thread.finished.connect(self._on_search_done)
         self._track_thread(self._search_thread)
         self._search_thread.start()
+
+    def _cf_search(self, query):
+        mc = self.version_filter.currentData() or ""
+
+        class _CFSearch(QThread):
+            result = pyqtSignal(list, str)
+
+            def __init__(self, q, game_ver):
+                super().__init__()
+                self.q = q
+                self.game_ver = game_ver
+
+            def run(self):
+                try:
+                    import requests
+                    params = {
+                        "gameId": 432,
+                        "classId": 4471,
+                        "searchFilter": self.q,
+                        "sortField": 2,
+                        "sortOrder": "desc",
+                        "pageSize": 20,
+                    }
+                    if self.game_ver:
+                        params["gameVersion"] = self.game_ver
+                    r = requests.get(curseforge_api("mods/search"),
+                                     params=params,
+                                     headers={"User-Agent": USER_AGENT},
+                                     timeout=25)
+                    if r.status_code == 403:
+                        self.result.emit([], "CurseForge mirror refused the request (403).")
+                        return
+                    r.raise_for_status()
+                    data = r.json().get("data", [])
+                    hits = []
+                    for m in data:
+                        hits.append({
+                            "title": m.get("name", "?"),
+                            "description": (m.get("summary") or "")[:120],
+                            "icon_url": (m.get("logo") or {}).get("thumbnailUrl", "")
+                                              or (m.get("logo") or {}).get("url", ""),
+                            "project_id": str(m.get("id", "")),
+                            "slug": m.get("slug", ""),
+                            "project_type": "modpack",
+                            "source": "curseforge",
+                        })
+                    self.result.emit(hits, "")
+                except Exception as e:
+                    self.result.emit([], str(e))
+
+        thread = _CFSearch(query, mc)
+        thread.result.connect(self._on_search_done)
+        self._track_thread(thread)
+        thread.start()
 
     def _on_search_done(self, hits, error):
         try:
@@ -252,10 +346,66 @@ class ModpackDownloadWidget(QWidget):
         self.version_list.clear()
         self.version_desc_label.setText("")
         self._show_project_detail(project)
+        if project.get("source") == "curseforge":
+            pid = project.get("project_id", "")
+            if pid:
+                self._cf_fetch_versions(pid)
+            return
         slug = project.get("slug", "")
         if not slug:
             return
         self._fetch_project_versions(slug)
+
+    def _cf_fetch_versions(self, project_id):
+        self.version_desc_label.setText("Loading CurseForge versions...")
+        mc = self.version_filter.currentData() or ""
+
+        class _CFVersions(QThread):
+            result = pyqtSignal(list, str)
+
+            def __init__(self, pid, game_ver):
+                super().__init__()
+                self.pid = pid
+                self.game_ver = game_ver
+
+            def run(self):
+                try:
+                    import requests
+                    params = {"pageSize": 50}
+                    if self.game_ver:
+                        params["gameVersion"] = self.game_ver
+                    r = requests.get(
+                        curseforge_api(f"mods/{self.pid}/files"),
+                        params=params,
+                        headers={"User-Agent": USER_AGENT},
+                        timeout=25)
+                    r.raise_for_status()
+                    raw = r.json().get("data", [])
+                    versions = []
+                    for f in raw:
+                        fname = f.get("fileName", "modpack.zip")
+                        direct = f.get("downloadUrl", "") or ""
+                        direct = curseforge_file_url(direct) if direct else ""
+                        versions.append({
+                            "name": f.get("displayName", "?"),
+                            "version_number": f.get("displayName", "?"),
+                            "game_versions": f.get("gameVersions", []),
+                            "loaders": [],
+                            "files": [{
+                                "url": direct,
+                                "filename": fname,
+                                "file_id": f.get("id"),
+                            }],
+                            "source": "curseforge",
+                        })
+                    self.result.emit(versions, "")
+                except Exception as e:
+                    self.result.emit([], str(e))
+
+        thread = _CFVersions(project_id, mc)
+        thread.result.connect(self._on_versions_fetched)
+        self._track_thread(thread)
+        thread.start()
 
     def _show_project_detail(self, project):
         mc_version = self.version_filter.currentData() or ""
@@ -274,7 +424,7 @@ class ModpackDownloadWidget(QWidget):
                 try:
                     url = f"https://api.modrinth.com/v2/project/{self.slug}/version"
                     resp = requests.get(url, timeout=15,
-                                        headers={"User-Agent": "OpenMCL/1.0"})
+                                        headers={"User-Agent": USER_AGENT})
                     resp.raise_for_status()
                     data = resp.json()
                     self.finished.emit(data, "")
@@ -315,7 +465,8 @@ class ModpackDownloadWidget(QWidget):
         changelog = v.get("changelog", "") or ""
         game_versions = v.get("game_versions", [])
         loaders = v.get("loaders", [])
-        info = f"MC: {', '.join(game_versions[:3])}  |  Loader: {', '.join(loaders[:3])}"
+        p_mc, p_loader, _ = self._parse_version_fields(v)
+        info = f"MC: {p_mc or ', '.join(game_versions[:3])}  |  Loader: {p_loader or ', '.join(loaders[:3])}"
         self.version_desc_label.setText(info)
 
     def _on_web_action(self, action_type, data):
@@ -323,6 +474,27 @@ class ModpackDownloadWidget(QWidget):
             self._install_modpack()
         elif action_type == "show-version-list":
             pass
+
+    def _parse_version_fields(self, version_data):
+        mc_ver = ""
+        loader = ""
+        loader_ver = ""
+        gvs = version_data.get("game_versions", []) or []
+        for g in gvs:
+            gl = str(g).lower()
+            if re.match(r"^\d+(?:\.\d+)?(?:\.\d+)?$", gl):
+                if not mc_ver:
+                    mc_ver = g
+            elif gl in ("forge", "fabric", "quilt", "neoforge") and not loader:
+                loader = gl
+            elif loader and not loader_ver and (gl.startswith(loader) or re.search(r"\d", gl)):
+                m = re.search(r"\d+(?:[._]\d+)*(?:[-+]\w+)?", str(g)[len(loader):])
+                if m:
+                    loader_ver = m.group(0)
+        loads = version_data.get("loaders", []) or []
+        if not loader and loads:
+            loader = str(loads[0]).lower()
+        return mc_ver, loader, loader_ver
 
     def _install_modpack(self):
         if not self._current_versions:
@@ -337,16 +509,38 @@ class ModpackDownloadWidget(QWidget):
             return
 
         main_file = files[0]
-        mrpack_url = main_file.get("url", "")
+        mrpack_url = main_file.get("url", "") or ""
+        if not mrpack_url and main_file.get("file_id"):
+            pid = self._current_project.get("project_id", "")
+            file_id = main_file.get("file_id")
+            if pid:
+                try:
+                    import requests
+                    from ui.side_panel import (curseforge_api,
+                                               curseforge_file_url,
+                                               curseforge_cdn_url)
+                    r = requests.get(
+                        curseforge_api(f"mods/{pid}/files/{file_id}"),
+                        headers={"User-Agent": USER_AGENT}, timeout=20)
+                    if r.status_code == 200:
+                        d = r.json().get("data", {}) or {}
+                        direct = d.get("downloadUrl", "") or ""
+                        fname = d.get("fileName", "")
+                        if direct:
+                            mrpack_url = curseforge_file_url(direct)
+                        elif fname:
+                            mrpack_url = curseforge_cdn_url(file_id, fname)
+                except Exception as e:
+                    self.console_log.emit(f"CF file resolve: {e}")
         if not mrpack_url:
             QMessageBox.warning(
                 self, "No URL", "Modpack download URL not found.")
             return
 
-        game_versions = version_data.get("game_versions", [])
-        loaders = version_data.get("loaders", [])
-        mc_ver = game_versions[0] if game_versions else "unknown"
-        loader_ver = loaders[0] if loaders else "vanilla"
+        parsed_mc, parsed_loader, parsed_lver = self._parse_version_fields(version_data)
+        mc_ver = parsed_mc or "unknown"
+        loader_ver = parsed_loader or "vanilla"
+        is_cf = version_data.get("source") == "curseforge"
         pack_name = self._current_project.get("title", "modpack")
 
         instance_name, ok = QInputDialog.getText(
@@ -391,7 +585,8 @@ class ModpackDownloadWidget(QWidget):
 
         thread = ModpackInstallThread(
             mrpack_url, mc_ver, loader_ver, "",
-            instance_name, self.vm, self.aria2)
+            instance_name, self.vm, self.aria2,
+            source="curseforge" if is_cf else "modrinth")
         thread._loader_type = loader_ver
         thread._mc_ver = mc_ver
         thread._instance_name = instance_name

@@ -19,6 +19,8 @@ from PyQt5.QtCore import Qt, QThread, pyqtSignal, QUrl, QSize, QTimer
 from PyQt5.QtGui import QFont, QDesktopServices, QPixmap, QIcon
 from PyQt5.QtWebEngineWidgets import QWebEngineView, QWebEnginePage
 
+from core.user_agent import USER_AGENT
+
 
 # ── Constants ────────────────────────────────────────
 
@@ -72,7 +74,7 @@ class ModSearchThread(QThread):
                 f"{MODRINTH_API}/search",
                 params=params,
                 timeout=30,
-                headers={"User-Agent": "OpenMCL/1.0"},
+                headers={"User-Agent": USER_AGENT},
             )
             resp.raise_for_status()
             data = resp.json()
@@ -93,7 +95,7 @@ class ModDetailThread(QThread):
             resp = requests.get(
                 f"{MODRINTH_API}/project/{self.project_id}",
                 timeout=30,
-                headers={"User-Agent": "OpenMCL/1.0"},
+                headers={"User-Agent": USER_AGENT},
             )
             resp.raise_for_status()
             project = resp.json()
@@ -101,7 +103,7 @@ class ModDetailThread(QThread):
             versions_resp = requests.get(
                 f"{MODRINTH_API}/project/{self.project_id}/version",
                 timeout=30,
-                headers={"User-Agent": "OpenMCL/1.0"},
+                headers={"User-Agent": USER_AGENT},
             )
             versions_resp.raise_for_status()
             versions = versions_resp.json()
@@ -161,7 +163,7 @@ class DepResolveThread(QThread):
                 vresp = requests.get(
                     f"{MODRINTH_API}/project/{dep_project_id}/version",
                     timeout=30,
-                    headers={"User-Agent": "OpenMCL/1.0"},
+                    headers={"User-Agent": USER_AGENT},
                 )
                 vresp.raise_for_status()
                 dep_versions = vresp.json()
@@ -280,7 +282,7 @@ class ModDownloadThread(QThread):
                         print(f"[M] GET {self.url[:80]}", flush=True)
                         resp = requests.get(
                             self.url, stream=True, timeout=(15, 120),
-                            headers={"User-Agent": "OpenMCL/1.0"})
+                            headers={"User-Agent": USER_AGENT})
                         print(f"[M] resp status={resp.status_code}", flush=True)
                         resp.raise_for_status()
                         total = int(resp.headers.get("content-length", 0))
@@ -396,7 +398,7 @@ class BatchDownloadThread(QThread):
                         if not downloaded_ok and not self._cancelled:
                             resp = requests.get(
                                 url, stream=True, timeout=(15, 120),
-                                headers={"User-Agent": "OpenMCL/1.0"})
+                                headers={"User-Agent": USER_AGENT})
                             resp.raise_for_status()
                             with open(tmp_file, "wb") as f:
                                 for chunk in resp.iter_content(chunk_size=65536):
@@ -448,7 +450,7 @@ class ModpackInstallThread(QThread):
     finished_signal = pyqtSignal(bool, str, str)
 
     def __init__(self, mrpack_url, version_id, loader_type, loader_version,
-                 instance_name, vm, aria2=None):
+                 instance_name, vm, aria2=None, source="modrinth"):
         super().__init__()
         self.mrpack_url = mrpack_url
         self.version_id = version_id
@@ -457,10 +459,29 @@ class ModpackInstallThread(QThread):
         self.instance_name = instance_name
         self.vm = vm
         self.aria2 = aria2
+        self.source = source
         self._cancelled = False
 
     def cancel(self):
         self._cancelled = True
+
+    def _resolve_cf_file_url(self, project_id, file_id):
+        try:
+            from ui.side_panel import curseforge_api, curseforge_file_url, curseforge_cdn_url
+            r = requests.get(
+                curseforge_api(f"mods/{project_id}/files/{file_id}"),
+                headers={"User-Agent": USER_AGENT}, timeout=20)
+            if r.status_code == 200:
+                data = r.json().get("data", {}) or {}
+                direct = data.get("downloadUrl", "") or ""
+                fname = data.get("fileName", "")
+                if direct:
+                    return curseforge_file_url(direct)
+                if fname:
+                    return curseforge_cdn_url(file_id, fname)
+        except Exception as e:
+            print(f"[MP] resolve CF file failed: {e}", flush=True)
+        return ""
 
     def _download_file(self, url, dest, label):
         home = os.path.expanduser("~")
@@ -503,7 +524,7 @@ class ModpackInstallThread(QThread):
             try:
                 resp = requests.get(
                     url, stream=True, timeout=(15, 120),
-                    headers={"User-Agent": "OpenMCL/1.0"})
+                    headers={"User-Agent": USER_AGENT})
                 resp.raise_for_status()
                 total = int(resp.headers.get("content-length", 0))
                 downloaded = 0
@@ -565,15 +586,47 @@ class ModpackInstallThread(QThread):
                 zf.extractall(extract_dir)
 
             index_path = os.path.join(extract_dir, "modrinth.index.json")
-            if not os.path.isfile(index_path):
+            cf_manifest_path = os.path.join(extract_dir, "manifest.json")
+            overrides_dirname = "overrides"
+
+            if os.path.isfile(index_path):
+                with open(index_path, "r", encoding="utf-8") as f:
+                    index = json.load(f)
+                files = index.get("files", [])
+            elif os.path.isfile(cf_manifest_path):
+                with open(cf_manifest_path, "r", encoding="utf-8") as f:
+                    cf_manifest = json.load(f)
+                mc = (cf_manifest.get("minecraft") or {})
+                if mc.get("version"):
+                    self.version_id = mc["version"]
+                loaders = mc.get("modLoaders") or []
+                for ml in loaders:
+                    if ml.get("primary"):
+                        ml_id = str(ml.get("id", ""))
+                        if "-" in ml_id:
+                            lt, lv = ml_id.split("-", 1)
+                            self.loader_type = lt.lower()
+                            self.loader_version = lv
+                        break
+                files = []
+                for fentry in cf_manifest.get("files", []) or []:
+                    if not fentry.get("required", True):
+                        continue
+                    pid = fentry.get("projectID")
+                    fid = fentry.get("fileID")
+                    if not pid or not fid:
+                        continue
+                    url = self._resolve_cf_file_url(pid, fid)
+                    if not url:
+                        continue
+                    files.append({"path": url, "url": url,
+                                  "project_id": pid, "file_id": fid})
+                overrides_dirname = "overrides"
+            else:
                 self.finished_signal.emit(
-                    False, "", "modrinth.index.json not found")
+                    False, "", "modrinth.index.json or manifest.json not found")
                 return
 
-            with open(index_path, "r", encoding="utf-8") as f:
-                index = json.load(f)
-
-            files = index.get("files", [])
             if not files:
                 self.finished_signal.emit(
                     False, "", "Modpack contains no mod files")
@@ -589,13 +642,20 @@ class ModpackInstallThread(QThread):
                     self.finished_signal.emit(False, "", "Cancelled")
                     return
 
-                path = fdata.get("path", f"mod_{i}.jar")
-                downloads = fdata.get("downloads", [])
+                if fdata.get("url"):
+                    url = fdata["url"]
+                    downloads = [url]
+                    path = url
+                else:
+                    path = fdata.get("path", f"mod_{i}.jar")
+                    downloads = fdata.get("downloads", [])
                 if not downloads:
                     errors.append(f"{path}: no download URL")
                     continue
                 url = downloads[0]
-                fname = os.path.basename(path) or f"mod_{i}.jar"
+                fname = os.path.basename(path.split("?")[0]) or f"mod_{i}.jar"
+                if not fname.endswith(".jar") and fdata.get("file_id"):
+                    fname = f"mod_{fdata.get('file_id')}.jar"
                 dest = os.path.join(mods_dir, fname)
                 label = f"({i+1}/{total}) {fname}"
 
@@ -615,7 +675,7 @@ class ModpackInstallThread(QThread):
                 self.finished_signal.emit(False, "", "Cancelled")
                 return
 
-            overrides = os.path.join(extract_dir, "overrides")
+            overrides = os.path.join(extract_dir, overrides_dirname)
             if os.path.isdir(overrides):
                 self.progress_signal.emit(
                     ok, total, "Copying overrides...")
@@ -1681,7 +1741,7 @@ class IconLoadThread(QThread):
         try:
             resp = requests.get(
                 self.url, timeout=15,
-                headers={"User-Agent": "OpenMCL/1.0"})
+                headers={"User-Agent": USER_AGENT})
             if resp.status_code == 200:
                 self.data = resp.content
         except Exception:

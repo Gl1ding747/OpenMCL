@@ -8,7 +8,7 @@ from PyQt5.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QPushButton,
                              QLabel, QCheckBox, QSpinBox, QLineEdit,
                              QFrame, QScrollArea, QStackedWidget,
                              QListWidget, QListWidgetItem, QFileDialog,
-                             QMessageBox, QComboBox, QProgressBar)
+                             QMessageBox, QComboBox, QProgressBar, QApplication)
 from PyQt5.QtGui import QFont
 
 from core.paths import resource_path
@@ -449,9 +449,10 @@ class FunctionWidget(QWidget):
         self._server_dl_progress.setRange(0, 100)
         self._server_dl_progress.setValue(0)
         self._server_dl_progress.setStyleSheet("""
-            QProgressBar { background: #1a1a22; border: 1px solid #2a2a30; height: 8px;
-                           border-radius: 4px; text-align: center; }
-            QProgressBar::chunk { background: #4a8a5a; }""")
+            QProgressBar { background: rgba(255,255,255,0.10); border: none; height: 1px;
+                           min-height: 1px; max-height: 1px; color: transparent;
+                           text-align: center; }
+            QProgressBar::chunk { background: #ffffff; margin: 0; }""")
         vl.addWidget(self._server_dl_progress)
 
         self._server_dl_status = QLabel("")
@@ -921,6 +922,13 @@ class FunctionWidget(QWidget):
 
     def _prompt_exec_plugins(self):
         """弹出对话框询问是否运行每个 EXEC_ 插件，勾选后一键启动。"""
+        if not self.isVisible():
+            return
+        try:
+            if QApplication.activeModalWidget() is not None:
+                return
+        except Exception:
+            pass
         try:
             found = self._scan_exec_plugins()
         except Exception:
@@ -982,7 +990,13 @@ class FunctionWidget(QWidget):
         super().showEvent(event)
         if not getattr(self, "_exec_prompt_done", False):
             self._exec_prompt_done = True
-            QTimer.singleShot(600, self._prompt_exec_plugins)
+            QTimer.singleShot(600, self._prompt_exec_plugins_once)
+
+    def _prompt_exec_plugins_once(self):
+        if getattr(self, "_exec_prompt_shown", False):
+            return
+        self._exec_prompt_shown = True
+        self._prompt_exec_plugins()
 
     def _macro_row(self, tag, dot_char, label_text,
                    enabled, vk, interval,
@@ -1194,9 +1208,13 @@ class FunctionWidget(QWidget):
     #  shutdown
     # ------------------------------------------------------------------
     def shutdown(self):
-        self._click_l_timer.stop()
-        self._click_r_timer.stop()
-        self._hotkey_timer.stop()
+        for name in ("_click_l_timer", "_click_r_timer", "_hotkey_timer"):
+            timer = getattr(self, name, None)
+            try:
+                if timer is not None:
+                    timer.stop()
+            except RuntimeError:
+                pass
         if self._key_detector and self._key_detector.isRunning():
             self._key_detector.stop()
             self._key_detector.wait(500)

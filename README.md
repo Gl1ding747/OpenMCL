@@ -114,6 +114,10 @@ aiortc>=1.9.0
 python main.py
 ```
 
+### 🕰 Legacy Edition (old systems)
+
+A slim, **Python 2.6 / 2.7 / 3.x** compatible build lives in [`../OpenMCLegacy`](../OpenMCLegacy). It is pure-standard-library + Tkinter (no third-party dependencies), keeps only **account login + multi-launch + downloads**, and targets Windows XP and newer (Linux / macOS too; Windows 2000 best-effort). See [OpenMCLegacy/README.md](../OpenMCLegacy/README.md).
+
 ---
 
 ## 📁 Project layout

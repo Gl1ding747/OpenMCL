@@ -56,7 +56,7 @@ def create_job_object():
     return handle
 
 
-def set_job_limits(job_handle, breakaway_ok=True):
+def set_job_limits(job_handle, breakaway_ok=True, memory_limit_bytes=0):
     info = JOBOBJECT_EXTENDED_LIMIT_INFORMATION()
     info.BasicLimitInformation.LimitFlags = 0x2000
     if breakaway_ok:
@@ -64,6 +64,9 @@ def set_job_limits(job_handle, breakaway_ok=True):
             JOB_OBJECT_LIMIT_BREAKAWAY_OK
             | JOB_OBJECT_LIMIT_SILENT_BREAKAWAY_OK
         )
+    if memory_limit_bytes and memory_limit_bytes > 0:
+        info.BasicLimitInformation.LimitFlags |= 0x100
+        info.ProcessMemoryLimit = memory_limit_bytes
     size = ctypes.sizeof(JOBOBJECT_EXTENDED_LIMIT_INFORMATION)
     ok = kernel32.SetInformationJobObject(
         job_handle,
@@ -142,9 +145,10 @@ def write_process_memory(pid, address, data):
 #  Public API
 # ------------------------------------------------------------------
 class ProcessIsolation:
-    def __init__(self, breakaway_ok=True):
+    def __init__(self, breakaway_ok=True, memory_limit_bytes=0):
         self._job = create_job_object()
-        set_job_limits(self._job, breakaway_ok=breakaway_ok)
+        set_job_limits(self._job, breakaway_ok=breakaway_ok,
+                       memory_limit_bytes=memory_limit_bytes)
         self._active = True
 
     def isolate_process(self, pid):

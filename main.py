@@ -28,6 +28,30 @@ from PyQt5.QtWidgets import QApplication, QLabel
 from PyQt5.QtGui import QFont, QPalette, QColor
 
 # ── Global flat dark QSS ──────────────────────────────
+LIGHT_QSS = r"""QMainWindow, QDialog { background-color: #e4e4e8; }
+QWidget#appCentral, QTabWidget#appTabs, QStackedWidget { background-color: #e4e4e8; border: none; }
+QTabWidget#appTabs::pane { background-color: #e4e4e8; border: none; }
+QScrollArea { background-color: transparent; border: none; }
+QScrollArea > QWidget > QWidget { background-color: transparent; }
+QAbstractScrollArea::viewport { background-color: transparent; }
+QLabel { color: #303036; background: transparent; }
+QPushButton { background: #f2f2f5; color: #303036; border: 1px solid #c4c4cc; padding: 7px 15px; outline: none; }
+QPushButton:hover { background: #e8e8ee; border-color: #b0b0ba; color: #101014; }
+QPushButton:pressed { background: #dcdce4; border-color: #b4b4be; }
+QPushButton:disabled { background: #e0e0e6; color: #9a9aa2; border-color: #cfcfd6; }
+QLineEdit, QTextEdit, QPlainTextEdit, QSpinBox, QDoubleSpinBox, QComboBox { background: #f4f4f7; color: #202024; border: 1px solid #c4c4cc; }
+QLineEdit:focus, QTextEdit:focus, QPlainTextEdit:focus, QSpinBox:focus, QComboBox:focus { border-color: #8a8a98; }
+QComboBox QAbstractItemView { background: #f4f4f7; color: #202024; selection-background-color: #d8d8e0; selection-color: #101014; }
+QListWidget, QTreeWidget, QTableWidget { background: #f4f4f7; color: #303036; border: 1px solid #cfcfd6; }
+QListWidget::item:selected, QTreeWidget::item:selected, QTableWidget::item:selected { background: #d8d8e0; color: #101014; }
+QTabWidget::pane { border: 1px solid #cfcfd6; background: #ececf0; }
+QTabBar::tab { background: #e0e0e6; color: #404048; border: 1px solid #cfcfd6; }
+QTabBar::tab:selected { background: #f4f4f7; color: #202024; }
+QScrollArea, QWidget#contentScroll { background: #e4e4e8; }
+QCheckBox, QRadioButton { color: #303036; }
+QMenu { background: #f4f4f7; color: #303036; border: 1px solid #cfcfd6; }
+QMenu::item:selected { background: #d8d8e0; color: #101014; }
+QToolTip { background: #f4f4f7; color: #303036; border: 1px solid #cfcfd6; }"""
 GLOBAL_QSS = r"""
 /* === ALL WIDGETS === */
 * {
@@ -38,6 +62,17 @@ GLOBAL_QSS = r"""
 QMainWindow, QDialog {
     background-color: #121214;
 }
+QWidget#appCentral, QTabWidget#appTabs, QStackedWidget {
+    background-color: #121214;
+    border: none;
+}
+QTabWidget#appTabs::pane {
+    background-color: #121214;
+    border: none;
+}
+QScrollArea { background-color: transparent; border: none; }
+QScrollArea > QWidget > QWidget { background-color: transparent; }
+QAbstractScrollArea::viewport { background-color: transparent; }
 
 /* === LABELS === */
 QLabel {
@@ -293,14 +328,17 @@ QTextEdit:focus, QPlainTextEdit:focus {
 
 /* === PROGRESS BAR === */
 QProgressBar {
-    background: #1a1a1e;
-    border: 1px solid #202028;
-    color: #e0e0e0;
+    background: rgba(255,255,255,0.10);
+    border: none;
+    color: transparent;
     text-align: center;
-    height: 20px;
+    height: 1px;
+    min-height: 1px;
+    max-height: 1px;
 }
 QProgressBar::chunk {
-    background: #2a2a34;
+    background: #ffffff;
+    margin: 0;
 }
 
 /* === SPLITTER === */

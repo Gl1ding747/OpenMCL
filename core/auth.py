@@ -6,6 +6,7 @@ import webbrowser
 import urllib.parse
 
 import requests
+from core.user_agent import USER_AGENT
 
 MICROSOFT_CLIENT_ID = "00000000402b5328"
 MICROSOFT_REDIRECT_URI = "https://login.live.com/oauth20_desktop.srf"
@@ -112,7 +113,8 @@ class AccountManager:
             "redirect_uri": MICROSOFT_REDIRECT_URI,
             "grant_type": "authorization_code",
         }
-        resp = requests.post(token_url, data=token_data, timeout=30)
+        resp = requests.post(token_url, data=token_data, timeout=30,
+                             headers={"User-Agent": USER_AGENT})
         resp.raise_for_status()
         token_json = resp.json()
         ms_access_token = token_json["access_token"]
@@ -153,7 +155,8 @@ class AccountManager:
             "RelyingParty": "http://auth.xboxlive.com",
             "TokenType": "JWT",
         }
-        resp = requests.post(xbl_url, json=xbl_data, timeout=30)
+        resp = requests.post(xbl_url, json=xbl_data, timeout=30,
+                             headers={"User-Agent": USER_AGENT})
         resp.raise_for_status()
         xbl_json = resp.json()
 
@@ -166,7 +169,8 @@ class AccountManager:
             "RelyingParty": "rp://api.minecraftservices.com/",
             "TokenType": "JWT",
         }
-        resp = requests.post(xsts_url, json=xsts_data, timeout=30)
+        resp = requests.post(xsts_url, json=xsts_data, timeout=30,
+                              headers={"User-Agent": USER_AGENT})
         if resp.status_code == 401:
             raise Exception("XSTS authentication failed. You may not own Minecraft.")
         resp.raise_for_status()
@@ -175,13 +179,15 @@ class AccountManager:
     def _minecraft_auth(self, xsts_token, uhs):
         mc_url = "https://api.minecraftservices.com/authentication/login_with_xbox"
         mc_data = {"identityToken": f"XBL3.0 x={uhs};{xsts_token}"}
-        resp = requests.post(mc_url, json=mc_data, timeout=30)
+        resp = requests.post(mc_url, json=mc_data, timeout=30,
+                             headers={"User-Agent": USER_AGENT})
         resp.raise_for_status()
         return resp.json()
 
     def _minecraft_profile(self, mc_access_token):
         profile_url = "https://api.minecraftservices.com/minecraft/profile"
-        headers = {"Authorization": f"Bearer {mc_access_token}"}
+        headers = {"Authorization": f"Bearer {mc_access_token}",
+                   "User-Agent": USER_AGENT}
         resp = requests.get(profile_url, headers=headers, timeout=30)
         resp.raise_for_status()
         return resp.json()
@@ -199,6 +205,7 @@ class AccountManager:
             f"{api_root}/authserver/authenticate",
             json=auth_payload,
             timeout=30,
+            headers={"User-Agent": USER_AGENT},
         )
         resp.raise_for_status()
         result = resp.json()

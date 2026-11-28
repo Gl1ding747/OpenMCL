@@ -1,4 +1,4 @@
-﻿import os
+import os
 import json
 import platform
 import webbrowser
@@ -10,8 +10,10 @@ from PyQt5.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, QH
                              QDialog, QDialogButtonBox, QFormLayout,
                              QListWidget, QScrollArea, QStackedWidget,
                              QGraphicsOpacityEffect, QSlider, QTextEdit,
-                             QTreeWidget, QTreeWidgetItem, QHeaderView)
-from PyQt5.QtCore import Qt, QTimer, QProcess, QThread, pyqtSignal, QMutex, QWaitCondition, QEasingCurve, QPropertyAnimation, QPoint, QParallelAnimationGroup, QRect
+                             QTreeWidget, QTreeWidgetItem, QHeaderView, QProgressBar)
+from PyQt5.QtCore import (Qt, QTimer, QProcess, QThread, pyqtSignal, QMutex, QWaitCondition,
+                          QEasingCurve, QPropertyAnimation, QPoint, QParallelAnimationGroup,
+                          QRect, QEvent, pyqtProperty)
 from PyQt5.QtGui import QFont, QColor
 
 from core.version_manager import VersionManager, MIRROR_NAMES
@@ -118,6 +120,107 @@ QPushButton:hover {
 
 SEPARATOR_QSS = "border: none; background: #202028; max-height: 1px;"
 
+SIDEBAR_QSS_LIGHT = """
+QFrame#sidebar {
+    background: #e4e4e8;
+    border-right: 1px solid #cfcfd6;
+}
+"""
+
+SIDEBAR_LIST_QSS_LIGHT = """
+QListWidget {
+    background: transparent;
+    border: none;
+    outline: none;
+}
+QListWidget::item {
+    background: transparent;
+    color: #606068;
+    border-left: 2px solid transparent;
+    padding: 10px 14px;
+    font-size: 12px;
+}
+QListWidget::item:selected {
+    background: #d6d6de;
+    border-left: 2px solid #60606a;
+    color: #18181c;
+}
+QListWidget::item:hover {
+    background: #dcdce2;
+    color: #303036;
+}
+"""
+
+ACCENT_BTN_QSS_LIGHT = """
+QPushButton {
+    background: #f2f2f5;
+    color: #202024;
+    border: 1px solid #c4c4cc;
+    padding: 12px;
+    font-size: 13px;
+    font-weight: bold;
+    letter-spacing: 3px;
+}
+QPushButton:hover {
+    background: #e8e8ee;
+    border-color: #b0b0ba;
+}
+QPushButton:pressed {
+    background: #dcdce4;
+}
+"""
+
+STOP_BTN_QSS_LIGHT = """
+QPushButton {
+    background: #fdeeee;
+    color: #b04040;
+    border: 1px solid #e8cccc;
+    padding: 12px;
+    font-size: 13px;
+    font-weight: bold;
+    letter-spacing: 3px;
+}
+QPushButton:hover {
+    background: #f8e0e0;
+    border-color: #dcb8b8;
+}
+"""
+
+SMALL_SIDEBAR_BTN_QSS_LIGHT = """
+QPushButton {
+    background: transparent;
+    color: #5a5a62;
+    border: 1px solid #cfcfd6;
+    padding: 5px 8px;
+    font-size: 10px;
+    letter-spacing: 0.5px;
+}
+QPushButton:hover {
+    background: #dcdce2;
+    color: #202024;
+    border-color: #bcbcc6;
+}
+"""
+
+SEPARATOR_QSS_LIGHT = "border: none; background: #c8c8d0; max-height: 1px;"
+
+LAUNCH_PROGRESS_STYLE = """
+QProgressBar {
+    background: rgba(128,128,140,0.18);
+    border: none;
+    border-radius: 2px;
+    color: transparent;
+    text-align: center;
+    height: 3px;
+    min-height: 3px;
+    max-height: 3px;
+}
+QProgressBar::chunk {
+    background: #808088;
+    border-radius: 2px;
+    margin: 0;
+}
+"""
 RUNNING_INSTANCE_QSS = """
 #runningInstance {
     background: #1a1a20;
@@ -348,7 +451,7 @@ class MemoryViewerDialog(QDialog):
     def __init__(self, main_window, parent=None):
         super().__init__(parent)
         self._main = main_window
-        self.setWindowTitle(tr("Memory Viewer"))
+        self.setWindowTitle(tr("Memory Viewer") + " (Beta)")
         self.setMinimumSize(640, 480)
         self.setStyleSheet("""
             QDialog { background: #141418; }
@@ -403,6 +506,35 @@ class MemoryViewerDialog(QDialog):
         self._write_btn.clicked.connect(self._do_write)
         btns.addWidget(self._write_btn)
 
+        mode_box = QHBoxLayout()
+        mode_box.setSpacing(6)
+        self._mode_label = QLabel(tr("Mode:"))
+        self._mode_label.setStyleSheet("color: #909098; font-size: 10px;")
+        mode_box.addWidget(self._mode_label)
+
+        self._mode_slider = QSlider(Qt.Horizontal)
+        self._mode_slider.setRange(0, 2)
+        self._mode_slider.setSingleStep(1)
+        self._mode_slider.setPageStep(1)
+        self._mode_slider.setTickPosition(QSlider.TicksBelow)
+        self._mode_slider.setTickInterval(1)
+        self._mode_slider.setValue(2)
+        self._mode_slider.setFixedWidth(72)
+        self._mode_slider.setStyleSheet(
+            "QSlider::groove:horizontal { height: 3px; background: #2a2a30; border-radius: 1px; }"
+            "QSlider::sub-page:horizontal { background: #2a2a30; border-radius: 1px; }"
+            "QSlider::handle:horizontal { width: 9px; margin: -4px 0; border-radius: 4px;"
+            " background: #8080a0; }"
+            "QSlider::handle:horizontal:hover { background: #a0a0c0; }")
+        self._mode_slider.valueChanged.connect(self._on_access_mode_changed)
+        mode_box.addWidget(self._mode_slider)
+
+        self._mode_value_label = QLabel(tr("Normal"))
+        self._mode_value_label.setStyleSheet(
+            "color: #909090; font-size: 10px; font-weight: bold; min-width: 42px;")
+        mode_box.addWidget(self._mode_value_label)
+        btns.addLayout(mode_box)
+
         self._auto_refresh_cb = QCheckBox(tr("Auto 500ms"))
         self._auto_refresh_cb.setStyleSheet("color: #808090; font-size: 10px;")
         btns.addWidget(self._auto_refresh_cb)
@@ -440,77 +572,351 @@ class MemoryViewerDialog(QDialog):
         self._region_tree.itemDoubleClicked.connect(self._on_region_selected)
         layout.addWidget(self._region_tree)
 
+        lbl_row = QHBoxLayout()
         lbl = QLabel(tr("Hex Dump  (address  hex_bytes  ASCII)"))
         lbl.setStyleSheet("color: #505058; font-size: 9px; letter-spacing: 1px;")
-        layout.addWidget(lbl)
+        lbl_row.addWidget(lbl)
+        lbl_row.addStretch()
+        self._apply_ascii_btn = QPushButton(tr("Apply ASCII"))
+        self._apply_ascii_btn.setStyleSheet("""
+            QPushButton { background: #1e2a24; color: #60c090; border: 1px solid #28402e;
+                          padding: 4px 10px; font-size: 10px; }
+            QPushButton:hover { background: #24342c; border-color: #386048; }
+        """)
+        self._apply_ascii_btn.setToolTip(tr(
+            "Write back the ASCII column you edited. Each character maps to "
+            "one byte at the current base address."))
+        self._apply_ascii_btn.clicked.connect(self._apply_ascii_edit)
+        lbl_row.addWidget(self._apply_ascii_btn)
+        layout.addLayout(lbl_row)
 
         self._hex_view = QTextEdit()
-        self._hex_view.setReadOnly(True)
         layout.addWidget(self._hex_view, 1)
+        self._hex_view.textChanged.connect(self._on_hex_view_edited)
+        self._last_dump_base = 0
+        self._last_dump_data = b""
+        self._dump_syncing = False
 
         self._auto_timer = QTimer(self)
-        self._auto_timer.timeout.connect(self._do_read)
+        self._auto_timer.timeout.connect(lambda: self._do_read(quiet=True))
         self._auto_refresh_cb.stateChanged.connect(
             lambda s: self._auto_timer.start(500) if s else self._auto_timer.stop())
+
+    def _parse_address(self, text):
+        """解析地址输入：支持 0x 前缀或纯十六进制（下划线作为分隔符忽略）。"""
+        cleaned = (text or "").strip().replace("_", "")
+        if not cleaned:
+            raise ValueError("empty address")
+        if cleaned.lower().startswith("0x"):
+            cleaned = cleaned[2:]
+        return int(cleaned, 16)
+
+    def _parse_hex_bytes(self, text):
+        """解析十六进制字节串：支持 "90 90"、"0x90,0x90"、"9090" 等写法。"""
+        import re
+        text = text or ""
+        tokens = [t for t in re.split(r"[\s,;]+", text.strip()) if t]
+        if not tokens:
+            raise ValueError("no hex digits")
+        raw = []
+        for tok in tokens:
+            if tok.lower().startswith("0x"):
+                tok = tok[2:]
+            if not tok:
+                continue
+            if any(ch not in "0123456789abcdefABCDEF" for ch in tok):
+                raise ValueError("invalid hex token: {}".format(tok))
+            if len(tok) % 2:
+                if len(tok) == 1:
+                    raw.append(int(tok, 16))
+                    continue
+                raise ValueError("hex token must have even length: {}".format(tok))
+            raw.extend(bytes.fromhex(tok))
+        if not raw:
+            raise ValueError("no hex digits")
+        return bytes(raw)
 
     def _get_selected_instance_id(self):
         return self._instance_combo.currentData()
 
-    def _do_read(self):
+    ACCESS_MODES = ("Inject", "Force", "Normal")
+
+    def _on_access_mode_changed(self, value):
+        name = self.ACCESS_MODES[value] if 0 <= value < len(self.ACCESS_MODES) else "Normal"
+        colors = {"Inject": "#ff4040", "Force": "#c08050", "Normal": "#909090"}
+        tips = {
+            "Inject": tr("All reads/writes go through the injected DLL inside the target "
+                         "process. Exclusive with Force."),
+            "Force": tr("Page-by-page read/write with temporary protection lifting and "
+                        "fill for inaccessible ranges. Exclusive with Inject."),
+            "Normal": tr("Default external access. No injection, no page-level override."),
+        }
+        self._mode_value_label.setText(tr(name))
+        self._mode_value_label.setStyleSheet(
+            "color: {}; font-size: 10px; font-weight: bold; min-width: 42px;"
+            .format(colors.get(name, "#909090")))
+        self._mode_slider.setToolTip(tips.get(name, ""))
+
+    def _access_mode(self):
+        value = int(self._mode_slider.value()) if self._mode_slider else 2
+        return value == 1, value == 0
+
+    def _do_read(self, quiet=False):
         iid = self._get_selected_instance_id()
         if not iid:
             self._hex_view.setPlainText(tr("No instance selected."))
             return
         try:
-            addr_text = self._addr_input.text().strip()
-            if addr_text.lower().startswith("0x"):
-                address = int(addr_text, 16)
-            else:
-                address = int(addr_text, 16) if all(c in "0123456789abcdefABCDEF" for c in addr_text) else int(addr_text)
+            address = self._parse_address(self._addr_input.text())
         except ValueError:
-            self._hex_view.setPlainText(tr("Invalid address: {}").format(addr_text))
+            self._hex_view.setPlainText(
+                tr("Invalid address: {}").format(self._addr_input.text().strip()))
             return
         size = self._size_spin.value()
+        force, inject = self._access_mode()
         try:
-            data = self._main.read_instance_memory(iid, address, size)
-            self._hex_view.setPlainText(self._format_hex(address, data))
+            data = self._main.read_instance_memory(
+                iid, address, size, force=force, inject=inject)
+            text = self._format_hex(address, data)
+            if len(data) < size:
+                text += "\n" + tr("Short read: got {} of {} bytes.").format(len(data), size)
+            elif force:
+                text += "\n" + tr("Force read: {} bytes (inaccessible pages shown as fill).").format(size)
+            self._last_dump_base = address
+            self._last_dump_data = data
+            self._dump_syncing = True
+            try:
+                self._hex_view.setPlainText(text)
+            finally:
+                self._dump_syncing = False
+            if not quiet:
+                self._main.console_widget.append_info(
+                    "[Memory] Read {} bytes @ {:016X} from {} ({})".format(
+                        len(data), address, iid, "inject" if inject else "external"))
         except Exception as e:
-            self._hex_view.setPlainText(tr("Read error: {}").format(str(e)))
+            self._hex_view.setPlainText(self._describe_read_error(address, e, force))
+            if not quiet:
+                self._main.console_widget.append_error(
+                    "[Memory] Read failed @ {:016X} {}: {}".format(
+                        address, iid, str(e)))
+
+    def _describe_read_error(self, address, exc, force):
+        """把读取异常翻译成可操作提示。"""
+        winerr = getattr(exc, "winerror", None)
+        notes = [tr("Read error: {}").format(str(exc))]
+        if winerr == 299:
+            notes.append(tr(
+                "WinError 299 (partial copy):\n"
+                "  - the range crosses an uncommitted / unreadable page, or\n"
+                "  - the page is PAGE_NOACCESS / PAGE_GUARD.\n"
+                "Enable Force mode to read page-by-page and fill gaps."))
+        elif winerr == 87:
+            notes.append(tr("WinError 87 (invalid parameter): the range crosses an "
+                            "uncommitted / PAGE_NOACCESS / PAGE_GUARD page. The DLL is "
+                            "injected; this is an address-range problem, not an "
+                            "injection failure."))
+            notes.append(tr("  - narrow the Size so the read stays inside one region, or\n"
+                            "  - enable Force mode."))
+        elif winerr == 5:
+            notes.append(tr("Access denied: run OpenMCL as administrator."))
+        elif not force:
+            notes.append(tr("Enable Force mode to bypass page-level read failures."))
+        return "\n".join(notes)
 
     def _format_hex(self, base_addr, data):
         lines = []
         for offset in range(0, len(data), 16):
             chunk = data[offset:offset + 16]
             hex_part = " ".join("{:02X}".format(b) for b in chunk)
-            ascii_part = "".join(chr(b) if 32 <= b < 127 else "." for b in chunk)
+            ascii_part = "".join(self._byte_to_ascii(b) for b in chunk)
             lines.append("{:016X}  {:<48s}  {}".format(
                 base_addr + offset, hex_part, ascii_part))
         return "\n".join(lines)
 
+    @staticmethod
+    def _byte_to_ascii(b):
+        return chr(b) if 32 <= b < 127 else "."
+
+    def _on_hex_view_edited(self):
+        """用户手动编辑 hex dump 时清空快照，避免 ASCII 回写用到过期数据。"""
+        if self._dump_syncing:
+            return
+        self._last_dump_data = b""
+
+    def _parse_ascii_edits(self, text):
+        """从可编辑的 hex dump 中提取每一行 ASCII 列，重建字节序列。
+
+        只读取每行第 3 列（ASCII 部分），"." 视为未修改（保留原值），
+        其它字符按其字节值覆盖对应位置。
+        """
+        edits = {}
+        if not self._last_dump_data:
+            return edits
+        total = len(self._last_dump_data)
+        for raw_line in text.splitlines():
+            line = raw_line.rstrip()
+            if not line or "__" in line:
+                continue
+            try:
+                row_base = int(line[:16].strip(), 16)
+            except ValueError:
+                continue
+            offset = row_base - self._last_dump_base
+            if offset < 0 or offset >= total:
+                continue
+            if len(line) <= 68:
+                continue
+            ascii_col = line[68:68 + 16]
+            for i, ch in enumerate(ascii_col):
+                pos = offset + i
+                if pos >= total or ch == ".":
+                    continue
+                try:
+                    value = ord(ch.encode("ascii", "strict"))
+                except (UnicodeError, TypeError):
+                    continue
+                if value != self._last_dump_data[pos]:
+                    edits[pos] = value
+        return edits
+
+    def _apply_ascii_edit(self):
+        iid = self._get_selected_instance_id()
+        if not iid:
+            self._hex_view.setPlainText(tr("No instance selected."))
+            return
+        if not self._last_dump_data:
+            self._hex_view.setPlainText(
+                tr("Read memory first, then edit the ASCII column and click Apply ASCII."))
+            return
+        edits = self._parse_ascii_edits(self._hex_view.toPlainText())
+        if not edits:
+            self._hex_view.setPlainText(tr("No ASCII changes detected."))
+            return
+        force, inject = self._access_mode()
+        applied = 0
+        first = min(edits)
+        last = max(edits) + 1
+        result = bytearray(self._last_dump_data[first:last])
+        for pos, value in edits.items():
+            result[pos - first] = value
+        address = self._last_dump_base + first
+        try:
+            applied = self._main.write_instance_memory(
+                iid, address, bytes(result), force=force, inject=inject)
+        except Exception as e:
+            self._hex_view.setPlainText(
+                self._describe_write_error(iid, address, e, force))
+            self._main.console_widget.append_error(
+                "[Memory] ASCII write failed @ {:016X} {}: {}".format(
+                    address, iid, str(e)))
+            return
+        self._main.console_widget.append_info(
+            "[Memory] ASCII edit wrote {} bytes @ {:016X} ({} changes, {})".format(
+                applied, address, len(edits), "inject" if inject else "external"))
+        self._do_read()
+
     def _do_write(self):
         iid = self._get_selected_instance_id()
         if not iid:
+            self._hex_view.setPlainText(tr("No instance selected."))
             return
         try:
-            addr_text = self._addr_input.text().strip()
-            if addr_text.lower().startswith("0x"):
-                address = int(addr_text, 16)
-            else:
-                address = int(addr_text, 16)
+            address = self._parse_address(self._addr_input.text())
         except ValueError:
+            self._hex_view.setPlainText(
+                tr("Invalid address: {}").format(self._addr_input.text().strip()))
+            return
+        if not 0 < address <= 0x00007FFFFFFEFFFF:
+            self._hex_view.setPlainText(
+                tr("Address out of user-space range: {:X}").format(address))
             return
         text, ok = QInputDialog.getText(
-            self, tr("Write Bytes"), tr("Hex bytes (e.g. 90 90):"))
+            self, tr("Write Bytes"), tr("Hex bytes (e.g. 90 90 or 0x90,0x90):"))
         if not ok or not text:
             return
         try:
-            data = bytes.fromhex(text.replace(" ", ""))
-            written = self._main.write_instance_memory(iid, address, data)
-            self._hex_view.setPlainText(
-                tr("Wrote {} bytes at {:016X}").format(written, address))
+            data = self._parse_hex_bytes(text)
+        except ValueError as e:
+            self._hex_view.setPlainText(tr("Bad hex input: {}").format(str(e)))
+            return
+        force, inject = self._access_mode()
+        try:
+            written = self._main.write_instance_memory(
+                iid, address, data, force=force, inject=inject)
+            if force:
+                msg = tr("Force wrote {} bytes at {:016X}").format(written, address)
+            else:
+                msg = tr("Wrote {} bytes at {:016X}").format(written, address)
+            self._hex_view.setPlainText(msg)
             self._do_read()
         except Exception as e:
-            self._hex_view.setPlainText(tr("Write error: {}").format(str(e)))
+            err = self._describe_write_error(iid, address, e, force)
+            self._hex_view.setPlainText(err)
+            self._main.console_widget.append_error(
+                "[Memory] Write failed @ {:016X} {}: {}".format(
+                    address, iid, str(e)))
+
+    def _describe_write_error(self, iid, address, exc, force):
+        """把写入异常翻译成可操作提示。"""
+        from core.memory_api import MappedWriteError, SystemPageError
+        notes = [tr("Write error: {}").format(str(exc))]
+        if isinstance(exc, SystemPageError):
+            notes.append(tr(
+                "This is a system-shared read-only page (KUSER_SHARED_DATA). "
+                "No process can write it. Choose a different address."))
+            return "\n".join(notes)
+        if isinstance(exc, MappedWriteError):
+            info = self._region_at(iid, address)
+            if info:
+                notes.append(tr("Region: {:X} size {:X} type {} prot {}").format(
+                    info.get("base", 0), info.get("size", 0),
+                    info.get("kind", "?"), info.get("protect", "?")))
+            notes.append(tr(
+                "This page is a file-mapped view opened read-only. Windows forbids "
+                "raising write access on a mapped view after creation, so Force mode "
+                "cannot write here. This is a hard OS limit, not a permission issue.\n"
+                "Write to a writable address instead (heap / private pages)."))
+            return "\n".join(notes)
+        winerr = getattr(exc, "winerror", None)
+        if winerr == 87:
+            info = self._region_at(iid, address)
+            notes.append(tr("WinError 87 (invalid parameter) at {:X}.\n"
+                            "The DLL is injected; this is an address/protection "
+                            "problem, not an injection failure.").format(address))
+            if info:
+                notes.append(tr("Region: {:X} size {:X} type {} prot {}").format(
+                    info.get("base", 0), info.get("size", 0),
+                    info.get("kind", "?"), info.get("protect", "?")))
+                if info.get("kind") == "MAPPED":
+                    notes.append(tr(
+                        "This is a MAPPED page: protection cannot be raised. "
+                        "Try a different address."))
+            else:
+                notes.append(tr("Address is not inside any committed region, or it "
+                                "exceeds the target process address space."))
+        elif winerr == 5:
+            notes.append(tr("Access denied: run OpenMCL as administrator."))
+        elif winerr == 998:
+            notes.append(tr("WinError 998: page is not accessible (guard page, freed, "
+                            "or read-only mapped view)."))
+        elif not force:
+            try:
+                if not self._main.memory_page_is_writable(iid, address):
+                    notes.append(tr("Page is read-only. Enable Force mode to override protection."))
+            except Exception:
+                pass
+        return "\n".join(notes)
+
+    def _region_at(self, iid, address):
+        """查询地址所在的已提交内存区域，找不到返回 None。"""
+        try:
+            for r in self._main.get_instance_regions(iid):
+                start = r.get("base", 0)
+                if start <= address < start + r.get("size", 0):
+                    return r
+        except Exception:
+            pass
+        return None
 
     def _do_scan_regions(self):
         iid = self._get_selected_instance_id()
@@ -519,13 +925,7 @@ class MemoryViewerDialog(QDialog):
             self._region_tree.setHeaderLabels(["Base Address", "Size", "Type", "Prot"])
             return
         try:
-            info = self._main.get_running_instances().get(iid, {})
-            pid = info.get("pid")
-            if not pid:
-                self._hex_view.setPlainText(tr("PID not found."))
-                return
-            from core.stealth_memory import query_memory_regions
-            regions = query_memory_regions(pid)
+            regions = self._main.get_instance_regions(iid)
         except Exception as e:
             self._hex_view.setPlainText(tr("Scan error: {}").format(str(e)))
             return
@@ -535,14 +935,28 @@ class MemoryViewerDialog(QDialog):
             "HEAP": "#f0a060", "CODE": "#60d080", "STACK": "#6090d0",
             "IMAGE": "#888890", "MAPPED": "#a080c0", "PRIVATE": "#606068",
         }
+        prot_names = {
+            0x01: "NOACCESS", 0x02: "R", 0x04: "RW", 0x08: "WC",
+            0x10: "X", 0x20: "RX", 0x40: "RWX", 0x80: "WCX",
+        }
         for r in regions:
+            kind = r.get("kind", "PRIVATE")
+            prot = r.get("protect", 0) or 0
+            prot_text = prot_names.get(prot & 0xFF, hex(prot))
+            if prot & 0x100:
+                prot_text += "|GUARD"
+            if prot & 0x200:
+                prot_text += "|NC"
+            size = r.get("size", 0)
+            size_str = "{:.1f} KB".format(size / 1024.0) if size < 1024 * 1024 \
+                else "{:.1f} MB".format(size / (1024.0 * 1024.0))
             item = QTreeWidgetItem([
-                "0x{:016X}".format(r["base"]),
-                r["size_str"],
-                r["type"],
-                r["protect"],
+                "0x{:016X}".format(r.get("base", 0)),
+                size_str,
+                kind,
+                prot_text,
             ])
-            color = type_colors.get(r["type"], "#a0a0b0")
+            color = type_colors.get(kind, "#a0a0b0")
             for col in range(4):
                 item.setForeground(col, QColor(color))
             self._region_tree.addTopLevelItem(item)
@@ -561,6 +975,351 @@ class MemoryViewerDialog(QDialog):
                 "{}  (PID {})".format(info["version_id"], info["pid"]), iid)
         if current and self._instance_combo.findData(current) >= 0:
             self._instance_combo.setCurrentIndex(self._instance_combo.findData(current))
+
+
+class _HoverVeil(QWidget):
+    """悬浮光晕覆盖层：跟随鼠标绘制柔和的径向高光，进出时做淡入淡出。"""
+
+    def __init__(self, button, glow_alpha=34, glow_blur=18, radius=24):
+        parent = button.parentWidget()
+        super().__init__(parent if parent is not None else button)
+        self._button = button
+        self._glow_alpha = int(glow_alpha)
+        self._glow_blur = float(glow_blur)
+        self._corner = float(radius)
+        self._margin = max(int(self._glow_blur * 1.6), 24)
+        self._level = 0.0
+        self._target = 0.0
+        self._cursor = QPoint(int(button.width() / 2), int(button.height() / 2))
+        self._anim = QPropertyAnimation(self, b"level")
+        self._anim.setDuration(260)
+        self._anim.setEasingCurve(QEasingCurve.OutCubic)
+        self._hide_timer = QTimer(self)
+        self._hide_timer.setSingleShot(True)
+        self._hide_timer.timeout.connect(self._fade_out)
+        self.setAttribute(Qt.WA_TransparentForMouseEvents, True)
+        self.setAttribute(Qt.WA_NoSystemBackground, True)
+        self._sync_geometry()
+        self.hide()
+
+    def _sync_geometry(self):
+        btn = self._button
+        parent = self.parentWidget()
+        if parent is not None and parent is not btn:
+            top_left = btn.mapTo(parent, QPoint(0, 0))
+        else:
+            top_left = QPoint(0, 0)
+        m = self._margin
+        self.setGeometry(top_left.x() - m, top_left.y() - m,
+                         btn.width() + m * 2, btn.height() + m * 2)
+
+    @pyqtProperty(float)
+    def level(self):
+        return self._level
+
+    @level.setter
+    def level(self, value):
+        self._level = float(value)
+        self.update()
+
+    def _fade_in(self):
+        self._hide_timer.stop()
+        self._target = 1.0
+        self.show()
+        self.raise_()
+        self._anim.stop()
+        self._anim.setStartValue(self._level)
+        self._anim.setEndValue(1.0)
+        self._anim.start()
+
+    def _fade_out(self):
+        self._target = 0.0
+        self._anim.stop()
+        self._anim.setStartValue(self._level)
+        self._anim.setEndValue(0.0)
+        self._anim.start()
+
+    def _on_level_done(self):
+        if self._target <= 0.0 and self._level <= 0.01:
+            self.hide()
+
+    def eventFilter(self, obj, event):
+        if obj is not self._button:
+            return super().eventFilter(obj, event)
+        etype = event.type()
+        if etype in (QEvent.HoverEnter, QEvent.Enter):
+            self.raise_()
+            self._fade_in()
+        elif etype in (QEvent.MouseMove, QEvent.HoverMove):
+            btn = self._button
+            gp = btn.mapToGlobal(event.pos())
+            local = self.mapFromGlobal(gp)
+            self._cursor = QPoint(local.x(), local.y())
+            if self._level > 0.01:
+                self.update()
+        elif etype in (QEvent.HoverLeave, QEvent.Leave):
+            self._hide_timer.start(60)
+        elif etype == QEvent.Resize:
+            self._sync_geometry()
+        return False
+
+    def paintEvent(self, event):
+        if self._level <= 0.01 and not self._ripples:
+            return
+        from PyQt5.QtGui import QPainter, QRadialGradient, QColor
+        from PyQt5.QtCore import QPointF
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing, True)
+        rect = self.rect()
+        cx = float(self._cursor.x())
+        cy = float(self._cursor.y())
+        radius = max(self._glow_blur * 2.6, 1.0)
+        spread = radius * 2.4
+        grad = QRadialGradient(QPointF(cx, cy), spread)
+        alpha = int(self._glow_alpha * self._level)
+        grad.setColorAt(0.0, QColor(255, 255, 255, alpha))
+        grad.setColorAt(0.35, QColor(255, 255, 255, int(alpha * 0.42)))
+        grad.setColorAt(0.70, QColor(255, 255, 255, int(alpha * 0.12)))
+        grad.setColorAt(1.0, QColor(255, 255, 255, 0))
+        painter.setBrush(grad)
+        painter.setPen(Qt.NoPen)
+        painter.setClipRect(rect)
+        painter.drawEllipse(QPointF(cx, cy), spread, spread)
+        painter.end()
+
+
+class _BackgroundGlow(QWidget):
+    """背景光晕：固定半径圆形径向渐变，鼠标跟随 + 缓慢漂移。"""
+
+    RADIUS = 480.0
+    DRIFT_PERIOD = 28000
+
+    def __init__(self, host, alpha=19):
+        super().__init__(host)
+        self._host = host
+        self._alpha = float(alpha)
+        self._level = 0.0
+        self._cursor = QPoint(int(host.width() * 0.40), int(host.height() * 0.30))
+        self._drift = 0.0
+        self._drift_phase = 0.0
+        self._anim = QPropertyAnimation(self, b"level")
+        self._anim.setDuration(620)
+        self._anim.setEasingCurve(QEasingCurve.OutCubic)
+        self._anim.setEndValue(1.0)
+        self._drift_timer = QTimer(self)
+        self._drift_timer.setInterval(40)
+        self._drift_timer.timeout.connect(self._tick_drift)
+        self._drift_timer.start()
+        self._pulse = 0.0
+        self._ripples = []
+        self._ripple_timer = QTimer(self)
+        self._ripple_timer.setInterval(16)
+        self._ripple_timer.timeout.connect(self._tick_ripples)
+        self._ripple_timer.start()
+        self._target_cursor = QPoint(self._cursor)
+        self._follow_timer = QTimer(self)
+        self._follow_timer.setInterval(16)
+        self._follow_timer.timeout.connect(self._tick_follow)
+        self._follow_timer.start()
+        self.setAttribute(Qt.WA_TransparentForMouseEvents, True)
+        self.setAttribute(Qt.WA_NoSystemBackground, True)
+        self.sync_geometry()
+        self.show()
+        self.raise_()
+        host.setMouseTracking(True)
+        self._anim.start()
+
+    FLOW_EASE = 0.14
+
+    @pyqtProperty(float)
+    def level(self):
+        return self._level
+
+    @level.setter
+    def level(self, value):
+        self._level = float(value)
+        self.update()
+
+    def _tick_drift(self):
+        import math
+        self._drift_phase += 40.0 / self.DRIFT_PERIOD
+        if self._drift_phase > 1.0:
+            self._drift_phase -= 1.0
+        self._drift = math.sin(self._drift_phase * 2.0 * math.pi)
+        self.update()
+
+    def _tick_follow(self):
+        dx = self._target_cursor.x() - self._cursor.x()
+        dy = self._target_cursor.y() - self._cursor.y()
+        if dx == 0 and dy == 0:
+            return
+        if abs(dx) <= 2 and abs(dy) <= 2:
+            self._cursor = QPoint(self._target_cursor)
+        else:
+            stepx = dx * self.FLOW_EASE
+            stepy = dy * self.FLOW_EASE
+            if stepx > 0:
+                stepx = max(stepx, 1.0)
+            elif stepx < 0:
+                stepx = min(stepx, -1.0)
+            if stepy > 0:
+                stepy = max(stepy, 1.0)
+            elif stepy < 0:
+                stepy = min(stepy, -1.0)
+            self._cursor = QPoint(
+                int(round(self._cursor.x() + stepx)),
+                int(round(self._cursor.y() + stepy)),
+            )
+        self.update()
+
+    def move_global(self, global_pos):
+        local = self.mapFromGlobal(global_pos)
+        if self.rect().contains(local):
+            self._target_cursor = QPoint(local.x(), local.y())
+            if self._level < 0.99 and self._anim.state() != QPropertyAnimation.Running:
+                self._anim.setDuration(620)
+                self._anim.setStartValue(self._level)
+                self._anim.setEndValue(1.0)
+                self._anim.start()
+            self.update()
+        else:
+            self.relax()
+
+    def pulse(self, strength=1.0, origin=None):
+        if origin is None:
+            origin = QPoint(self._target_cursor)
+        self._ripples.append({
+            "x": float(origin.x()),
+            "y": float(origin.y()),
+            "t": 0.0,
+            "strength": max(0.0, float(strength)),
+        })
+        if len(self._ripples) > 6:
+            self._ripples.pop(0)
+        self.update()
+
+    def _tick_ripples(self):
+        if not self._ripples:
+            return
+        alive = []
+        for r in self._ripples:
+            r["t"] += 16.0 / 480.0
+            if r["t"] < 1.0:
+                alive.append(r)
+        self._ripples = alive
+        self.update()
+
+    def move_cursor(self, pos):
+        self._cursor = QPoint(pos)
+        self.update()
+
+    def relax(self):
+        if self._level <= 0.56:
+            return
+        self._anim.stop()
+        self._anim.setDuration(1400)
+        self._anim.setStartValue(self._level)
+        self._anim.setEndValue(0.55)
+        self._anim.start()
+
+    def sync_geometry(self):
+        host = self._host
+        if host is self.parentWidget():
+            self.setGeometry(host.rect())
+        else:
+            self.setGeometry(host.geometry())
+        self.show()
+        self.raise_()
+        self.update()
+
+    def paintEvent(self, event):
+        if self._level <= 0.01 and not self._ripples:
+            return
+        from PyQt5.QtGui import QPainter, QRadialGradient, QColor
+        from PyQt5.QtCore import QPointF
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing, True)
+        rect = self.rect()
+        drift = self._drift
+        cx = float(self._cursor.x()) + rect.width() * 0.024 * drift
+        cy = float(self._cursor.y()) + rect.height() * 0.020 * drift
+        radius = self.RADIUS * (1.0 + 0.10 * (drift + 1.0) * 0.5)
+        base = float(self._alpha) * self._level
+        push = self._ripple_scale(rect)
+        tone = QColor(255, 255, 255)
+        radius_now = radius * (1.0 + 0.85 * push)
+        base_now = base * (1.0 - 0.55 * push)
+        grad = QRadialGradient(QPointF(cx, cy), max(radius_now, 1.0))
+        def a(frac):
+            v = int(base_now * frac)
+            return max(0, min(255, v))
+        grad.setColorAt(0.0, QColor(tone.red(), tone.green(), tone.blue(), a(1.00)))
+        grad.setColorAt(0.42, QColor(tone.red(), tone.green(), tone.blue(), a(0.33)))
+        grad.setColorAt(0.68, QColor(tone.red(), tone.green(), tone.blue(), 0))
+        grad.setColorAt(1.0, QColor(tone.red(), tone.green(), tone.blue(), 0))
+        painter.setBrush(grad)
+        painter.setPen(Qt.NoPen)
+        painter.drawRect(rect)
+        painter.end()
+
+    def _ripple_scale(self, rect):
+        corners = (
+            (0.0, 0.0),
+            (float(rect.width()), 0.0),
+            (0.0, float(rect.height())),
+            (float(rect.width()), float(rect.height())),
+        )
+        push = 0.0
+        for r in self._ripples:
+            t = min(1.0, max(0.0, r["t"]))
+            if t >= 1.0:
+                continue
+            ox = r["x"]
+            oy = r["y"]
+            full = 0.0
+            for cxp, cyp in corners:
+                d = ((cxp - ox) ** 2 + (cyp - oy) ** 2) ** 0.5
+                full = max(full, d)
+            front = full * t
+            dist = ((self._cursor.x() - ox) ** 2 + (self._cursor.y() - oy) ** 2) ** 0.5
+            if front <= 0.0:
+                continue
+            if dist >= front:
+                continue
+            span = front - dist
+            band = self.RADIUS * 1.4
+            if span >= band:
+                env = 1.0
+            else:
+                env = span / band
+            env = env * env * (3.0 - 2.0 * env)
+            push += env * r["strength"] * (1.0 - t)
+        return min(1.0, push)
+
+
+class _ButtonMotionFilter(QWidget):
+    """为按钮挂载鼠标追踪，驱动光晕位置与淡入淡出。"""
+
+    def __init__(self, button, veil):
+        super().__init__(button)
+        self._button = button
+        self._veil = veil
+
+
+def attach_button_motion(btn, glow_alpha=34, glow_blur=18, radius=24):
+    """给按钮挂上悬浮光效，并回填 _hover_veil 供侧栏统一重置。"""
+    if btn is None:
+        return None
+    existing = getattr(btn, "_hover_veil", None)
+    if existing is not None:
+        return existing
+    veil = _HoverVeil(btn, glow_alpha=glow_alpha, glow_blur=glow_blur, radius=radius)
+    veil._anim.finished.connect(veil._on_level_done)
+    btn._hover_veil = veil
+    btn.setAttribute(Qt.WA_Hover, True)
+    btn.setMouseTracking(True)
+    btn.installEventFilter(veil)
+    return veil
 
 
 class MainWindow(QMainWindow):
@@ -590,6 +1349,11 @@ class MainWindow(QMainWindow):
         self._threads = []
         self._btn_anims = []
         self._memory_viewer = None
+        self._launch_progress_visible = False
+        self._launch_progress_anim = None
+        self._launch_progress_timer = QTimer(self)
+        self._launch_progress_timer.setSingleShot(True)
+        self._launch_progress_timer.timeout.connect(self._fade_out_launch_progress)
 
         # 统一内存读取接入口：游戏启动绑定 PID，退出自动 detach。
         from core.memory_api import get_memory_access
@@ -622,16 +1386,19 @@ class MainWindow(QMainWindow):
 
     def _init_ui(self):
         central = QWidget()
+        central.setObjectName("appCentral")
         self.setCentralWidget(central)
         root = QHBoxLayout(central)
         root.setContentsMargins(0, 0, 0, 0)
         root.setSpacing(0)
 
         sidebar = self._create_sidebar()
+        self._sidebar_frame = sidebar
         sidebar.setFixedWidth(232)
         root.addWidget(sidebar)
 
         self.tab_widget = AnimTabWidget()
+        self.tab_widget.setObjectName("appTabs")
 
         self.console_widget = ConsoleWidget()
         self.tab_widget.addTab(self.console_widget, tr("Console"))
@@ -670,6 +1437,11 @@ class MainWindow(QMainWindow):
         self.tab_widget.setCurrentIndex(2)
 
         root.addWidget(self.tab_widget, 1)
+
+        self._bg_glow = _BackgroundGlow(self, alpha=19)
+        app = QApplication.instance()
+        if app is not None:
+            app.installEventFilter(self)
 
         self.function_widget = FunctionWidget(self)
 
@@ -778,28 +1550,58 @@ class MainWindow(QMainWindow):
             self._win_ctrl_frame.setGeometry(max(0, self.width() - 116), 4, 108, 32)
             self._win_ctrl_frame.show()
             self._win_ctrl_frame.raise_()
+        glow = getattr(self, "_bg_glow", None)
+        if glow is not None:
+            glow.sync_geometry()
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
         if hasattr(self, '_win_ctrl_frame'):
             self._win_ctrl_frame.setGeometry(max(0, self.width() - 116), 4, 108, 32)
+        glow = getattr(self, "_bg_glow", None)
+        if glow is not None:
+            glow.sync_geometry()
 
     def _start_drag(self, ev):
         self._drag_pos = ev.globalPos()
 
+    def _is_drag_zone(self, obj):
+        if obj is self or obj is self.centralWidget():
+            return True
+        return False
+
     def eventFilter(self, obj, ev):
-        from PyQt5.QtCore import QEvent
-        if ev.type() == QEvent.MouseButtonPress and ev.button() == Qt.LeftButton:
-            self._drag_pos = ev.globalPos()
-            return True
-        elif ev.type() == QEvent.MouseMove and self._drag_pos is not None:
-            delta = ev.globalPos() - self._drag_pos
-            self.move(self.pos() + delta)
-            self._drag_pos = ev.globalPos()
-            return True
-        elif ev.type() == QEvent.MouseButtonRelease:
-            self._drag_pos = None
-            return True
+        etype = ev.type()
+        glow = getattr(self, "_bg_glow", None)
+        if etype == QEvent.MouseButtonPress and glow is not None and ev.button() == Qt.LeftButton:
+            if hasattr(ev, "globalPos"):
+                glow.move_global(ev.globalPos())
+                local = glow.mapFromGlobal(ev.globalPos())
+                glow.pulse(origin=local)
+            else:
+                glow.pulse()
+        if etype == QEvent.MouseMove:
+            glow = getattr(self, "_bg_glow", None)
+            if glow is not None and hasattr(ev, "globalPos"):
+                glow.move_global(ev.globalPos())
+            self._drag_pos_prev = getattr(self, "_drag_pos_prev", None)
+        if etype == QEvent.Leave and obj is self:
+            glow = getattr(self, "_bg_glow", None)
+            if glow is not None:
+                glow.relax()
+        if self._is_drag_zone(obj):
+            if etype == QEvent.MouseButtonPress and ev.button() == Qt.LeftButton:
+                if ev.pos().y() <= 32:
+                    self._drag_pos = ev.globalPos()
+                    return True
+            elif etype == QEvent.MouseMove and getattr(self, "_drag_pos", None) is not None:
+                delta = ev.globalPos() - self._drag_pos
+                self.move(self.pos() + delta)
+                self._drag_pos = ev.globalPos()
+                return True
+            elif etype == QEvent.MouseButtonRelease and getattr(self, "_drag_pos", None) is not None:
+                self._drag_pos = None
+                return True
         return super().eventFilter(obj, ev)
 
     def _init_win_ctrls(self, parent):
@@ -849,6 +1651,7 @@ class MainWindow(QMainWindow):
         panel = QFrame()
         panel.setObjectName("sidebar")
         panel.setStyleSheet(SIDEBAR_QSS)
+        panel._separators = []
         panel.installEventFilter(self)
         layout = QVBoxLayout(panel)
         layout.setContentsMargins(14, 10, 14, 14)
@@ -859,13 +1662,16 @@ class MainWindow(QMainWindow):
         dot = QLabel()
         dot.setFixedSize(8, 8)
         dot.setStyleSheet("background: #808088;")
+        self._brand_dot = dot
         brand.addWidget(dot)
         name_lbl = QLabel(tr("OpenMinecraft"))
         name_lbl.setStyleSheet("color: #d0d0d0; font-size: 10px; font-weight: 500; letter-spacing: 3px;")
+        self._brand_name = name_lbl
         brand.addWidget(name_lbl)
         brand.addStretch()
         sub_lbl = QLabel(tr("LAUNCHER"))
         sub_lbl.setStyleSheet("color: #505058; font-size: 9px; letter-spacing: 1.5px;")
+        self._brand_sub = sub_lbl
         brand.addWidget(sub_lbl)
         layout.addLayout(brand)
 
@@ -891,12 +1697,14 @@ class MainWindow(QMainWindow):
 
         login_row = QHBoxLayout()
         login_row.setSpacing(3)
+        self._login_btns = []
         for name, slot in [("MS", self.on_login_microsoft), ("Off", self.on_login_offline), ("Skin", self.on_login_skin_station)]:
             btn = QPushButton(name)
             btn.setStyleSheet(SMALL_SIDEBAR_BTN_QSS)
             btn.clicked.connect(slot)
             btn.pressed.connect(lambda b=btn: self._animate_button_press(b))
             login_row.addWidget(btn)
+            self._login_btns.append(btn)
         layout.addLayout(login_row)
 
         layout.addSpacing(10)
@@ -904,6 +1712,7 @@ class MainWindow(QMainWindow):
         title_row = QHBoxLayout()
         title_lbl = QLabel(tr("VERSIONS"))
         title_lbl.setStyleSheet("color: #505058; font-size: 9px; font-weight: bold; letter-spacing: 2px; padding: 4px 0;")
+        self._versions_title = title_lbl
         title_row.addWidget(title_lbl)
         title_row.addStretch()
         layout.addLayout(title_row)
@@ -922,9 +1731,19 @@ class MainWindow(QMainWindow):
         sep = QFrame()
         sep.setFrameShape(QFrame.HLine)
         sep.setStyleSheet(SEPARATOR_QSS)
+        panel._separators.append(sep)
         layout.addWidget(sep)
 
         layout.addSpacing(10)
+
+        self.launch_progress = QProgressBar()
+        self.launch_progress.setRange(0, 0)
+        self.launch_progress.setTextVisible(False)
+        self.launch_progress.setFixedHeight(3)
+        self.launch_progress.setStyleSheet(LAUNCH_PROGRESS_STYLE)
+        self.launch_progress.setVisible(False)
+        layout.addWidget(self.launch_progress)
+        layout.addSpacing(6)
 
         self.launch_btn = QPushButton(tr("LAUNCH"))
         self.launch_btn.setStyleSheet(ACCENT_BTN_QSS)
@@ -953,11 +1772,13 @@ class MainWindow(QMainWindow):
         sep2 = QFrame()
         sep2.setFrameShape(QFrame.HLine)
         sep2.setStyleSheet(SEPARATOR_QSS)
+        panel._separators.append(sep2)
         running_layout.addWidget(sep2)
 
         running_title = QLabel(tr("RUNNING"))
         running_title.setStyleSheet(
             "color: #505058; font-size: 9px; font-weight: bold; letter-spacing: 2px; padding: 4px 0;")
+        self._running_title = running_title
         running_layout.addWidget(running_title)
 
         self._running_instances_list = QVBoxLayout()
@@ -1035,9 +1856,12 @@ class MainWindow(QMainWindow):
         w.setObjectName("contentScroll")
         w.setWidgetResizable(True)
         w.setFrameShape(QFrame.NoFrame)
-        w.setStyleSheet("QScrollArea { background: #121214; border: none; }")
+        w.setStyleSheet("QScrollArea { background: transparent; border: none; }")
         inner = QWidget()
-        inner.setStyleSheet("background: #121214;")
+        inner.setObjectName("settingsInner")
+        inner.setStyleSheet("background: transparent;")
+        self._settings_scroll = w
+        self._settings_inner = inner
         layout = QVBoxLayout(inner)
         layout.setContentsMargins(24, 16, 24, 20)
         layout.setSpacing(10)
@@ -1062,6 +1886,8 @@ class MainWindow(QMainWindow):
         opac_row.addWidget(self._opacity_slider, 1)
         opac_row.addWidget(self._opacity_label)
         layout.addLayout(opac_row)
+
+        layout.addSpacing(4)
 
         layout.addWidget(self._section_label("LANGUAGE"))
         lang_row = QHBoxLayout()
@@ -1198,8 +2024,12 @@ class MainWindow(QMainWindow):
 
     def _section_label(self, text):
         lbl = QLabel(tr(text))
+        lbl.setProperty("sectionLabel", True)
         lbl.setStyleSheet(
             "color: #505058; font-size: 10px; font-weight: bold; letter-spacing: 2px; padding: 6px 0 2px;")
+        if not hasattr(self, "_section_labels"):
+            self._section_labels = []
+        self._section_labels.append(lbl)
         return lbl
 
     def _on_opacity_changed(self, value):
@@ -1294,10 +2124,12 @@ class MainWindow(QMainWindow):
         self._auto_refresh_versions()
 
     def _auto_refresh_versions(self):
-        if not network_available():
-            self.console_widget.append_info(tr("No network - version list will load when online."))
-            self.new_instance_widget.status_label.setText(tr("Offline mode. Click 'Refresh List' when connected."))
-            return
+        if self.vm._version_manifest is None:
+            cached = self.vm._load_manifest_cache()
+            if cached is not None:
+                self.vm._version_manifest = cached
+                self.new_instance_widget.refresh_version_list()
+                self.instances_widget.refresh()
         self.console_widget.append_info(tr("Fetching version manifest..."))
         self._manifest_fetch_worker = FetchManifestWorker(self.vm)
         self._manifest_fetch_worker.finished.connect(self._on_auto_manifest_ready)
@@ -1625,6 +2457,12 @@ class MainWindow(QMainWindow):
         self._game_instance_counter += 1
         instance_id = "{}:{}".format(version_id, self._game_instance_counter)
         self._current_launched_version = version_id
+        try:
+            self.instances_widget.set_tile_launching(version_id, True)
+        except Exception:
+            pass
+        self._show_launch_progress()
+        self._launch_progress_timer.start(120000)
         self.console_widget.append_info(tr("Launching instance {}...").format(instance_id))
 
         class LaunchThread(QThread):
@@ -1661,7 +2499,13 @@ class MainWindow(QMainWindow):
                     self_inner.finished_signal.emit(None, str(e), None)
 
         def on_launch_done(process, error_msg, iso):
+            try:
+                self.instances_widget.set_tile_launching(version_id, False)
+            except Exception:
+                pass
             if error_msg:
+                self._launch_progress_timer.stop()
+                self._fade_out_launch_progress()
                 self.console_widget.append_error(tr("Launch failed: {}").format(error_msg))
                 self._show_message("critical", tr("Launch Error"), error_msg)
                 self._set_game_running(False)
@@ -1701,8 +2545,66 @@ class MainWindow(QMainWindow):
             self.console_widget.append_warning(line)
         else:
             self.console_widget.append(line)
+        if self._launch_progress_visible and self._line_means_main_menu(line):
+            self._fade_out_launch_progress()
+
+    @staticmethod
+    def _line_means_main_menu(line):
+        keys = (
+            "Sound engine started",
+            "Backend library:",
+            "Created: 1024x512",
+            "OpenAL initialized",
+            "Narrator library",
+        )
+        low = line.lower()
+        return any(k.lower() in low for k in keys)
+
+    def _show_launch_progress(self):
+        bar = getattr(self, "launch_progress", None)
+        if bar is None:
+            return
+        self._launch_progress_visible = True
+        bar.setRange(0, 0)
+        bar.setVisible(True)
+        op = self._launch_progress_effect()
+        if op is not None:
+            op.setOpacity(1.0)
+        self._launch_progress_timer.stop()
+
+    def _launch_progress_effect(self):
+        bar = getattr(self, "launch_progress", None)
+        if bar is None:
+            return None
+        op = bar.graphicsEffect()
+        if op is None:
+            op = QGraphicsOpacityEffect(bar)
+            op.setOpacity(1.0)
+            bar.setGraphicsEffect(op)
+        return op
+
+    def _fade_out_launch_progress(self):
+        bar = getattr(self, "launch_progress", None)
+        if bar is None or not bar.isVisible():
+            return
+        self._launch_progress_visible = False
+        op = self._launch_progress_effect()
+        if op is None:
+            bar.setVisible(False)
+            return
+        anim = QPropertyAnimation(op, b"opacity")
+        anim.setDuration(600)
+        anim.setStartValue(op.opacity())
+        anim.setEndValue(0.0)
+        anim.setEasingCurve(QEasingCurve.OutCubic)
+        anim.finished.connect(lambda: bar.setVisible(False))
+        self._launch_progress_anim = anim
+        anim.start()
 
     def _set_game_running(self, running):
+        if not running and getattr(self, "_launch_progress_visible", False):
+            self._launch_progress_timer.stop()
+            self._fade_out_launch_progress()
         if running:
             self._game_running = True
         else:
@@ -1756,25 +2658,99 @@ class MainWindow(QMainWindow):
             if e["process"].poll() is None
         }
 
-    def read_instance_memory(self, instance_id, address, size):
+    def _entry_pid(self, instance_id):
         entry = self._game_processes.get(instance_id)
         if not entry or entry["process"].poll() is not None:
             raise RuntimeError("Instance {} not running".format(instance_id))
-        api = self.memory_access.get(entry["pid"])
-        if api is not None and api.is_open:
-            return api.read_bytes(address, size)
-        from core.stealth_memory import stealth_read_process_memory
-        return stealth_read_process_memory(entry["pid"], address, size)
+        return entry["pid"]
 
-    def write_instance_memory(self, instance_id, address, data):
-        entry = self._game_processes.get(instance_id)
-        if not entry or entry["process"].poll() is not None:
-            raise RuntimeError("Instance {} not running".format(instance_id))
-        api = self.memory_access.get(entry["pid"])
-        if api is not None and api.is_open:
+    def _inprocess(self, pid):
+        """取得注入内读写会话。注入 DLL 按目标位数自动选取。
+        返回 (session, error)，session 为 None 时 error 说明注入失败原因。"""
+        try:
+            from core.injector import get_inprocess_access
+            return get_inprocess_access(pid), None
+        except Exception as e:
+            return None, e
+
+    def read_instance_memory(self, instance_id, address, size, force=False, inject=False):
+        pid = self._entry_pid(instance_id)
+        if inject:
+            inproc, inject_error = self._inprocess(pid)
+            if inproc is None:
+                raise RuntimeError(
+                    "injection failed: {}".format(inject_error))
+            if force:
+                return inproc.force_read_bytes(address, size)
+            return inproc.read_bytes(address, size)
+        try:
+            api = self.memory_access.get(pid) or self.memory_access.attach(pid)
+            if force:
+                return api.force_read_bytes(address, size)
+            return api.read_bytes(address, size)
+        except Exception as external_error:
+            inproc, inject_error = self._inprocess(pid)
+            if inproc is not None:
+                try:
+                    if force:
+                        return inproc.force_read_bytes(address, size)
+                    return inproc.read_bytes(address, size)
+                except Exception as injected_error:
+                    self.console_widget.append_warning(
+                        "[Memory] injected read failed: {}".format(injected_error))
+                    raise
+            self.console_widget.append_warning(
+                "[Memory] injection unavailable ({}), falling back to stealth read"
+                .format(inject_error))
+            from core.stealth_memory import stealth_read_process_memory
+            try:
+                return stealth_read_process_memory(pid, address, size)
+            except Exception:
+                raise external_error
+
+    def write_instance_memory(self, instance_id, address, data, force=False, inject=False):
+        pid = self._entry_pid(instance_id)
+        if inject:
+            inproc, inject_error = self._inprocess(pid)
+            if inproc is None:
+                raise RuntimeError("injection failed: {}".format(inject_error))
+            if force:
+                return inproc.force_write_bytes(address, data)
+            return inproc.write_bytes(address, data)
+        try:
+            api = self.memory_access.get(pid) or self.memory_access.attach(pid)
+            if force:
+                return api.force_write_bytes(address, data)
             return api.write_bytes(address, data)
-        from core.stealth_memory import stealth_write_process_memory
-        return stealth_write_process_memory(entry["pid"], address, data)
+        except Exception as external_error:
+            inproc, inject_error = self._inprocess(pid)
+            if inproc is not None:
+                try:
+                    if force:
+                        return inproc.force_write_bytes(address, data)
+                    return inproc.write_bytes(address, data)
+                except Exception as injected_error:
+                    self.console_widget.append_warning(
+                        "[Memory] injected write failed: {}".format(injected_error))
+                    raise
+            self.console_widget.append_warning(
+                "[Memory] injection unavailable ({}), falling back to stealth write"
+                .format(inject_error))
+            from core.stealth_memory import stealth_write_process_memory
+            try:
+                return stealth_write_process_memory(pid, address, data)
+            except Exception:
+                raise external_error
+
+    def get_instance_regions(self, instance_id):
+        pid = self._entry_pid(instance_id)
+        api = self.memory_access.get(pid) or self.memory_access.attach(pid)
+        return api.regions()
+
+    def memory_page_is_writable(self, instance_id, address):
+        pid = self._entry_pid(instance_id)
+        api = self.memory_access.get(pid) or self.memory_access.attach(pid)
+        return api.is_writable(address)
 
     def _update_running_instances_sidebar(self):
         while self._running_instances_list.count():
@@ -1821,7 +2797,8 @@ class MainWindow(QMainWindow):
 
             row.addStretch()
 
-            mem_btn = QPushButton("MEM")
+            mem_btn = QPushButton("MEM \u00b7 BETA")
+            mem_btn.setToolTip(tr("Memory Viewer (Beta) - experimental feature"))
             mem_btn.setStyleSheet(MEM_BTN_QSS)
             mem_btn.setFixedHeight(22)
             mem_btn.clicked.connect(
@@ -1869,6 +2846,11 @@ class MainWindow(QMainWindow):
                 self.memory_access.detach(pid)
             except Exception:
                 pass
+            try:
+                from core.injector import drop_inprocess_access
+                drop_inprocess_access(pid)
+            except Exception:
+                pass
         if not self._game_processes:
             self._set_game_running(False)
         else:
@@ -1903,6 +2885,11 @@ class MainWindow(QMainWindow):
                         pass
             self._game_processes.clear()
             self._set_game_running(False)
+            try:
+                from core.injector import drop_all_inprocess_access
+                drop_all_inprocess_access()
+            except Exception:
+                pass
             self._do_close()
 
     def _do_close(self):

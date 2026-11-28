@@ -8,6 +8,7 @@ import tempfile
 import subprocess
 import threading
 import requests
+from core.user_agent import USER_AGENT
 
 from core.paths import resource_root
 
@@ -129,6 +130,7 @@ class Aria2Manager:
                 "--save-session-interval=10",
                 "--disk-cache=32M",
                 "--file-allocation=none",
+                f"--user-agent={USER_AGENT}",
             ]
 
             if os.name == "nt":

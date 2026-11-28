@@ -1,10 +1,12 @@
-﻿import os
+import os
 import json
 import hashlib
 import shutil
 import time
 import platform
 import requests
+
+from core.user_agent import USER_AGENT
 import zipfile
 from requests.adapters import HTTPAdapter
 from urllib3.util import Retry
@@ -109,7 +111,8 @@ class Downloader:
             except Exception as e:
                 pass
 
-        resp = requests.get(url, stream=True, timeout=timeout, verify=False)
+        resp = requests.get(url, stream=True, timeout=timeout, verify=False,
+                             headers={"User-Agent": USER_AGENT})
         resp.raise_for_status()
         total_size = int(resp.headers.get("content-length", 0))
         downloaded = 0
@@ -521,8 +524,18 @@ class Downloader:
             arch = "64"
 
         natives_dir = self.vm.get_natives_dir(version_id)
+        stamp_path = os.path.join(natives_dir, ".openmcl_stamp")
+        stamp = "{}-{}-{}".format(system, arch, version_id)
+        if os.path.isdir(natives_dir):
+            try:
+                with open(stamp_path, "r", encoding="utf-8") as f:
+                    cached = f.read().strip()
+            except OSError:
+                cached = ""
+            if cached == stamp and os.listdir(natives_dir):
+                return
         if os.path.exists(natives_dir):
-            shutil.rmtree(natives_dir)
+            shutil.rmtree(natives_dir, ignore_errors=True)
         os.makedirs(natives_dir, exist_ok=True)
 
         all_libraries = list(data.get("libraries", []))
@@ -619,5 +632,11 @@ class Downloader:
                                         dst.write(src.read())
                 except Exception:
                     pass
+
+        try:
+            with open(stamp_path, "w", encoding="utf-8") as f:
+                f.write(stamp)
+        except OSError:
+            pass
 
         return natives_dir

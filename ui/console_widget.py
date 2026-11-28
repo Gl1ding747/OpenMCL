@@ -31,8 +31,22 @@ class ConsoleWidget(QWidget):
         btn_row = QHBoxLayout()
         btn_row.addStretch()
         btn_row.addWidget(self.clear_btn)
+        self._clear_btn = self.clear_btn
         layout.addLayout(btn_row)
         layout.addWidget(self.text_area, 1)
+
+    def apply_theme(self, light):
+        self._light = bool(light)
+        if light:
+            self.text_area.setStyleSheet("QTextEdit { background: #eeeef2; color: #303036; border: none; }")
+            self._clear_btn.setStyleSheet(
+                "QPushButton { color: #70707a; background: transparent; border: none; padding: 2px 6px; }"
+                "QPushButton:hover { color: #202024; }")
+        else:
+            self.text_area.setStyleSheet("QTextEdit { background: #121214; border: none; }")
+            self._clear_btn.setStyleSheet(
+                "QPushButton { color: #808088; background: transparent; border: none; padding: 2px 6px; }"
+                "QPushButton:hover { color: #c0c0c8; }")
 
     def _do_append(self, text, color):
         self.text_area.setTextColor(QColor(color) if color else QColor("#e8e8e8"))

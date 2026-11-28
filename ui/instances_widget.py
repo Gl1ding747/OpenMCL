@@ -45,22 +45,51 @@ QPushButton:pressed {
 }
 """
 
+
+LAUNCH_BAR_STYLE = """
+QProgressBar {
+    background: rgba(255,255,255,0.10);
+    border: none;
+    border-radius: 2px;
+    color: transparent;
+    text-align: center;
+    height: 3px;
+    min-height: 3px;
+    max-height: 3px;
+}
+QProgressBar::chunk {
+    background: #ffffff;
+    border-radius: 2px;
+    margin: 0;
+}
+"""
+
 ACCENT_BTN_STYLE = """
 QPushButton {
-    background: #282830;
-    color: #e8e8e8;
-    border: 1px solid #383840;
+    background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
+                stop:0 #4b4b4b, stop:1 #383838);
+    color: #f2f2f2;
+    border: 1px solid rgba(255,255,255,0.16);
     padding: 8px 18px;
     font-size: 12px;
     font-weight: bold;
     letter-spacing: 2px;
 }
 QPushButton:hover {
-    background: #32323c;
-    border-color: #4a4a54;
+    background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
+                stop:0 #565656, stop:1 #414141);
+    border-color: rgba(255,255,255,0.28);
 }
 QPushButton:pressed {
-    background: #1e1e24;
+    background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
+                stop:0 #5b5b5b, stop:1 #464646);
+    border-color: rgba(255,255,255,0.34);
+}
+QPushButton:disabled {
+    background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
+                stop:0 #262626, stop:1 #1e1e1e);
+    color: #5a5a5a;
+    border-color: rgba(255,255,255,0.06);
 }
 """
 
@@ -130,6 +159,148 @@ QGroupBox::title {
     subcontrol-origin: margin;
     left: 10px;
     padding: 0 4px;
+}
+"""
+
+TILE_STYLE_LIGHT = """
+QFrame#instanceTile {
+    background-color: #eeeef2;
+    border: 1px solid #c8c8d0;
+}
+QFrame#instanceTile:hover {
+    border-color: #a8a8b2;
+}
+"""
+
+FLAT_BTN_STYLE_LIGHT = """
+QPushButton {
+    background: #f2f2f5;
+    color: #303036;
+    border: 1px solid #c4c4cc;
+    padding: 6px 14px;
+}
+QPushButton:hover {
+    background: #e8e8ee;
+    border-color: #b0b0ba;
+    color: #101014;
+}
+QPushButton:pressed {
+    background: #dcdce4;
+}
+"""
+
+ACCENT_BTN_STYLE_LIGHT = """
+QPushButton {
+    background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
+                stop:0 #6e6e6e, stop:1 #565656);
+    color: #ffffff;
+    border: 1px solid rgba(0,0,0,0.14);
+    padding: 8px 18px;
+    font-size: 12px;
+    font-weight: bold;
+    letter-spacing: 2px;
+}
+QPushButton:hover {
+    background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
+                stop:0 #7a7a7a, stop:1 #616161);
+    border-color: rgba(0,0,0,0.22);
+}
+QPushButton:pressed {
+    background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
+                stop:0 #5e5e5e, stop:1 #4a4a4a);
+}
+QPushButton:disabled {
+    background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
+                stop:0 #e4e4e8, stop:1 #d6d6dc);
+    color: #9a9aa2;
+    border-color: rgba(0,0,0,0.06);
+}
+"""
+
+BLUE_BTN_STYLE_LIGHT = """
+QPushButton {
+    background: #f2f2f5;
+    color: #303036;
+    border: 1px solid #c4c4cc;
+    padding: 6px 14px;
+}
+QPushButton:hover {
+    background: #e8e8ee;
+    color: #101014;
+}
+"""
+
+DANGER_BTN_STYLE_LIGHT = """
+QPushButton {
+    background: #f6eeee;
+    color: #b03838;
+    border: 1px solid #dcc8c8;
+    padding: 5px 12px;
+}
+QPushButton:hover {
+    background: #f0dede;
+    border-color: #d4a0a0;
+}
+"""
+
+INPUT_STYLE_LIGHT = """
+QLineEdit, QComboBox, QSpinBox {
+    background: #f6f6f8;
+    color: #202024;
+    border: 1px solid #c4c4cc;
+    padding: 5px 8px;
+}
+QComboBox::drop-down { border: none; width: 20px; }
+QComboBox::down-arrow { image: none; border-left: 4px solid transparent; border-right: 4px solid transparent; border-top: 5px solid #6a6a74; margin-right: 6px; }
+QComboBox QAbstractItemView {
+    background: #f6f6f8;
+    color: #202024;
+    border: 1px solid #c4c4cc;
+    selection-background-color: #d8d8e0;
+    selection-color: #101014;
+    outline: none;
+}
+"""
+
+LIST_STYLE_LIGHT = """
+QListWidget {
+    background: #f6f6f8;
+    color: #303036;
+    border: 1px solid #c8c8d0;
+}
+QListWidget::item { padding: 3px 8px; }
+QListWidget::item:selected { background: #d8d8e0; color: #101014; }
+"""
+
+GROUP_STYLE_LIGHT = """
+QGroupBox {
+    color: #50505a;
+    border: 1px solid #c8c8d0;
+    margin-top: 12px;
+    padding-top: 14px;
+}
+QGroupBox::title {
+    subcontrol-origin: margin;
+    left: 10px;
+    padding: 0 4px;
+}
+"""
+
+LAUNCH_BAR_STYLE_LIGHT = """
+QProgressBar {
+    background: rgba(0,0,0,0.10);
+    border: none;
+    border-radius: 2px;
+    color: transparent;
+    text-align: center;
+    height: 3px;
+    min-height: 3px;
+    max-height: 3px;
+}
+QProgressBar::chunk {
+    background: #6a6a72;
+    border-radius: 2px;
+    margin: 0;
 }
 """
 
@@ -388,7 +559,13 @@ class InstancesWidget(QWidget):
             tile.launch_requested.connect(self.launch_requested.emit)
             tile.console_log.connect(self.console_log.emit)
             tile.detail_requested.connect(self._show_detail)
+            tile.apply_theme(getattr(self, "_light", False))
             self._tile_grid.addWidget(tile, idx // cols, idx % cols)
+
+    def set_tile_launching(self, version_id, active):
+        for tile in self._tiles_area.findChildren(InstanceTile):
+            if getattr(tile, "version_id", None) == version_id:
+                tile.set_launching(active)
 
     def _clear_tiles(self):
         while self._tile_grid.count():
@@ -482,6 +659,22 @@ class InstancesWidget(QWidget):
         self._tile_empty.setStyleSheet("color: #5f5f5f; font-size: 14px; padding: 40px;")
         self._tile_empty.setVisible(False)
         layout.addWidget(self._tile_empty)
+        self._import_btn = import_btn
+        self._refresh_btn = refresh_btn
+        self._light = False
+
+    def apply_theme(self, light):
+        self._light = bool(light)
+        self.title_label.setStyleSheet(
+            ("font-size: 18px; font-weight: bold; color: #202024;" if light
+             else "font-size: 18px; font-weight: bold; color: #e8e8e8;"))
+        self._tile_empty.setStyleSheet(
+            ("color: #808088; font-size: 14px; padding: 40px;" if light
+             else "color: #5f5f5f; font-size: 14px; padding: 40px;"))
+        self._import_btn.setStyleSheet(FLAT_BTN_STYLE_LIGHT if light else FLAT_BTN_STYLE)
+        self._refresh_btn.setStyleSheet(FLAT_BTN_STYLE_LIGHT if light else FLAT_BTN_STYLE)
+        for tile in self._tiles_area.findChildren(InstanceTile):
+            tile.apply_theme(light)
 
 
 class InstanceTile(QFrame):
@@ -573,11 +766,59 @@ class InstanceTile(QFrame):
 
         layout.addStretch()
 
+        self._launch_progress = QProgressBar()
+        self._launch_progress.setRange(0, 0)
+        self._launch_progress.setTextVisible(False)
+        self._launch_progress.setFixedHeight(3)
+        self._launch_progress.setStyleSheet(LAUNCH_BAR_STYLE)
+        self._launch_progress.setVisible(False)
+        layout.addWidget(self._launch_progress)
+
         launch_btn = QPushButton(tr("Launch"))
         launch_btn.setMinimumHeight(36)
         launch_btn.setStyleSheet(ACCENT_BTN_STYLE)
-        launch_btn.clicked.connect(lambda: self.launch_requested.emit(self.version_id))
+        launch_btn.clicked.connect(self._on_launch_clicked)
         layout.addWidget(launch_btn)
+        self._settings_btn = settings_btn
+        self._launch_btn = launch_btn
+        self._light = False
+
+    def apply_theme(self, light):
+        self._light = bool(light)
+        self.setStyleSheet(TILE_STYLE_LIGHT if light else TILE_STYLE)
+        self._name_label.setStyleSheet(
+            ("color: #202024; font-size: 14px; font-weight: bold; background: transparent;"
+             if light else
+             "color: #e8e8e8; font-size: 14px; font-weight: bold; background: transparent;"))
+        sub = ("color: #70707a; font-size: 10px; background: transparent;" if light
+               else "color: #8a8a8a; font-size: 10px; background: transparent;")
+        self._mc_label.setStyleSheet(sub)
+        self._loader_label.setStyleSheet(sub)
+        self._java_label.setStyleSheet(sub)
+        if light:
+            self._settings_btn.setStyleSheet(
+                "QPushButton { background: transparent; color: #404048; border: none; font-size: 16px; font-weight: bold; }"
+                "QPushButton:hover { color: #101014; }")
+        else:
+            self._settings_btn.setStyleSheet(
+                "QPushButton { background: transparent; color: #e0e0e0; border: none; font-size: 16px; font-weight: bold; }"
+                "QPushButton:hover { color: #ffffff; }")
+        self._launch_progress.setStyleSheet(LAUNCH_BAR_STYLE_LIGHT if light else LAUNCH_BAR_STYLE)
+        self._launch_btn.setStyleSheet(ACCENT_BTN_STYLE_LIGHT if light else ACCENT_BTN_STYLE)
+
+    def _on_launch_clicked(self):
+        self.set_launching(True)
+        self.launch_requested.emit(self.version_id)
+
+    def set_launching(self, active):
+        bar = getattr(self, "_launch_progress", None)
+        if bar is None:
+            return
+        if active:
+            bar.setRange(0, 0)
+            bar.setVisible(True)
+        else:
+            bar.setVisible(False)
 
     def _get_loader_text(self, ml):
         if not ml:

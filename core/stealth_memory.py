@@ -231,9 +231,33 @@ class MEMORY_BASIC_INFORMATION(ctypes.Structure):
 
 
 _k32.VirtualQueryEx.restype = ctypes.c_size_t
+_k32.VirtualProtectEx.restype = wintypes.BOOL
+_k32.VirtualProtectEx.argtypes = [
+    wintypes.HANDLE,
+    wintypes.LPVOID,
+    ctypes.c_size_t,
+    wintypes.DWORD,
+    ctypes.POINTER(wintypes.DWORD),
+]
+_k32.WriteProcessMemory.restype = wintypes.BOOL
+_k32.WriteProcessMemory.argtypes = [
+    wintypes.HANDLE,
+    wintypes.LPVOID,
+    wintypes.LPCVOID,
+    ctypes.c_size_t,
+    ctypes.POINTER(ctypes.c_size_t),
+]
+_k32.ReadProcessMemory.restype = wintypes.BOOL
+_k32.ReadProcessMemory.argtypes = [
+    wintypes.HANDLE,
+    wintypes.LPCVOID,
+    wintypes.LPVOID,
+    ctypes.c_size_t,
+    ctypes.POINTER(ctypes.c_size_t),
+]
 _k32.VirtualQueryEx.argtypes = [
     wintypes.HANDLE,
-    ctypes.c_void_p,
+    wintypes.LPVOID,
     ctypes.POINTER(MEMORY_BASIC_INFORMATION),
     ctypes.c_size_t,
 ]

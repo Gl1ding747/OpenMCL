@@ -15,6 +15,58 @@ def _hide_window():
     return subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
 
 
+def compute_memory_budget(xmx_mb, cores=None, java_major=None):
+    """按 JVM 内存构成计算一个"目标内存预算"（供 2B+ 的可控内存展示/校验）。
+
+    组成（单位 MB）：
+      - heap     = Xmx 堆上限
+      - metaspace= Java 元空间（类元数据），按 Java 版本给合理值
+      - codecache= JIT 代码缓存
+      - thread   = 线程栈的总和（核数 × 默认 1MB 上限估算）
+      - direct   = NIO 直接内存（默认与 Xmx 同量级上限）
+      - vm_other = 虚拟机自身/GC 结构/符号表等必要开销
+    返回 dict，既给出各项，也给出 total_mb（硬件模拟的"必要内存"总量）。
+    """
+    xmx = max(256, int(xmx_mb or 2048))
+    c = max(1, int(cores or os.cpu_count() or 1))
+
+    metaspace = 256 if (java_major or 8) >= 8 else 128
+    codecache = 240
+    thread_stack = min(64, c) * 1
+    direct = max(256, xmx // 2)
+    vm_other = 128 + c * 4
+
+    total = xmx + metaspace + codecache + thread_stack + direct + vm_other
+    return {
+        "heap_mb": xmx,
+        "metaspace_mb": metaspace,
+        "codecache_mb": codecache,
+        "thread_mb": thread_stack,
+        "direct_mb": direct,
+        "vm_other_mb": vm_other,
+        "total_mb": total,
+    }
+
+
+def hardware_jvm_args(cores=None, xmx_mb=None, java_major=None):
+    """生成"硬件环境模拟"用的 JVM 参数（参数级伪装，不改真实硬件）。
+
+    - CPU 核数伪装：-XX:ActiveProcessorCount=N，让 JVM/游戏以为有 N 个核
+    - 内存按预算显式声明：MaxMetaspaceSize / ReservedCodeCacheSize / 线程栈
+    真正的硬件模拟需虚拟机层（2C）；这里是用户态能做到的参数级伪装。
+    """
+    args = []
+    if cores:
+        args.append("-XX:ActiveProcessorCount={}".format(int(cores)))
+    if xmx_mb:
+        budget = compute_memory_budget(xmx_mb, cores=cores, java_major=java_major)
+        args.append("-XX:MaxMetaspaceSize={}m".format(budget["metaspace_mb"]))
+        args.append("-XX:ReservedCodeCacheSize={}m".format(budget["codecache_mb"]))
+        args.append("-XX:MaxDirectMemorySize={}m".format(budget["direct_mb"]))
+        args.append("-Xss1m")
+    return args
+
+
 def find_java(force=False):
     global _JAVA_CACHE
     if _JAVA_CACHE is not None and not force:
@@ -115,7 +167,13 @@ def _version_key(v):
         return (0,)
 
 
+_JAVA_MAJOR_CACHE = {}
+
+
 def get_java_major_version(java_path):
+    key = os.path.abspath(java_path) if java_path else ""
+    if key in _JAVA_MAJOR_CACHE:
+        return _JAVA_MAJOR_CACHE[key]
     try:
         result = subprocess.run(
             [java_path, "-version"],
@@ -127,10 +185,12 @@ def get_java_major_version(java_path):
         if m:
             major = int(m.group(1))
             if major == 1:
-                return int(m.group(2))
+                major = int(m.group(2))
+            _JAVA_MAJOR_CACHE[key] = major
             return major
     except Exception:
         pass
+    _JAVA_MAJOR_CACHE[key] = 0
     return 0
 
 
@@ -199,10 +259,22 @@ def find_java_for_mc(mc_version_str):
     if required == 0 or not all_java:
         return all_java
 
+    def _major_from_str(ver):
+        m = re.match(r"(\d+)(?:\.(\d+))?", ver or "")
+        if not m:
+            return 0
+        major = int(m.group(1))
+        if major == 1 and m.group(2):
+            return int(m.group(2))
+        return major
+
     compatible = []
     incompatible = []
     for j in all_java:
-        j_major = get_java_major_version(j["path"]) if j["version"] != "unknown" else 0
+        if j.get("version") and j["version"] != "unknown":
+            j_major = _major_from_str(j["version"])
+        else:
+            j_major = get_java_major_version(j["path"])
         if j_major >= required:
             j["jvm_major"] = j_major
             compatible.append(j)
@@ -478,7 +550,8 @@ class MinecraftLauncher:
                               jvm_args=None, game_args_list=None,
                               width=None, height=None,
                               fullscreen=False,
-                              server=None, port=None):
+                              server=None, port=None,
+                              hardware=None):
 
         data = self.vm.load_version_json(version_id)
         if data is None:
@@ -564,6 +637,18 @@ class MinecraftLauncher:
         }
 
         cmd = [java_path]
+
+        if hardware:
+            java_major = get_java_major_version(java_path)
+            hw_args = hardware_jvm_args(
+                cores=hardware.get("cores"),
+                xmx_mb=max_memory,
+                java_major=java_major,
+            )
+            if jvm_args:
+                jvm_args = [a for a in jvm_args
+                            if not a.startswith("-XX:ActiveProcessorCount")]
+            cmd.extend(hw_args)
 
         if max_memory and max_memory > 0:
             cmd.append(f"-Xmx{max_memory}m")
@@ -674,7 +759,8 @@ class MinecraftLauncher:
                max_memory=2048, min_memory=None,
                jvm_args=None, game_args_list=None,
                width=None, height=None,
-               fullscreen=False, callback=None):
+               fullscreen=False, callback=None,
+               hardware=None):
 
         cmd = self.build_launch_command(
             version_id=version_id,
@@ -686,6 +772,7 @@ class MinecraftLauncher:
             width=width,
             height=height,
             fullscreen=fullscreen,
+            hardware=hardware,
         )
 
         game_dir = os.path.abspath(self.vm.get_version_game_dir(version_id))
@@ -693,7 +780,12 @@ class MinecraftLauncher:
         env = os.environ.copy()
 
         from core.process_isolation import ProcessIsolation
-        self._process_isolation = ProcessIsolation()
+        mem_limit = 0
+        if hardware:
+            budget = compute_memory_budget(max_memory, cores=hardware.get("cores"),
+                                           java_major=get_java_major_version(java_path))
+            mem_limit = int(budget["total_mb"] * 1.5) * 1024 * 1024
+        self._process_isolation = ProcessIsolation(memory_limit_bytes=mem_limit)
 
         process = subprocess.Popen(
             cmd,
@@ -719,5 +811,33 @@ class MinecraftLauncher:
 
             t = threading.Thread(target=read_output, daemon=True)
             t.start()
+
+        inject_dll = hardware.get("inject_dll") if hardware else None
+        if inject_dll and callback:
+            import threading
+            def do_inject():
+                import time as _time
+                _time.sleep(hardware.get("inject_delay", 2.0))
+                try:
+                    from core import injector
+                    bitness = injector.get_process_bitness(process.pid)
+                    callback("[Inject] Target pid={} bitness={}".format(
+                        process.pid, bitness))
+                    hm, _tid = injector.inject_dll(process.pid, inject_dll)
+                    if hm:
+                        callback("[Inject] Success: {} loaded at 0x{:X}".format(
+                            os.path.basename(inject_dll), hm))
+                        for key in ("jvm", "lwjgl", "glfw", "opengl"):
+                            found = injector.find_module(process.pid, key)
+                            for m in found:
+                                callback("[Inject] Module {} @ 0x{:X}".format(
+                                    m["name"], m["base"]))
+                    else:
+                        callback("[Inject] Failed: LoadLibrary returned 0 "
+                                 "(bitness mismatch or missing dependency)")
+                except Exception as exc:
+                    callback("[Inject] Error: {}".format(exc))
+
+            threading.Thread(target=do_inject, daemon=True).start()
 
         return process
