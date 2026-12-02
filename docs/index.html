@@ -1,0 +1,1069 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>OpenMCL — 开源轻量 Minecraft 启动器</title>
+<meta name="description" content="OpenMCL — 开源、轻量、内置联机隧道的 Minecraft 启动器。P2P 直连、多连接下载、实例管理、内存访问。"/>
+<style>
+:root{
+  --bg:#0e0e11;
+  --bg-2:#141419;
+  --panel:#1a1a1f;
+  --panel-2:#202027;
+  --line:rgba(255,255,255,.07);
+  --line-strong:rgba(255,255,255,.16);
+  --text:#e8e8e8;
+  --text-dim:#8a8a92;
+  --text-faint:#5c5c66;
+  --accent:#e6e6e6;
+  --accent-dim:#9a9aa4;
+  --red:#e57373;
+  --ease:cubic-bezier(.22,.9,.24,1);
+}
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0;}
+html{scroll-behavior:smooth;}
+body{
+  background:var(--bg);color:var(--text);
+  font-family:"Segoe UI","Microsoft YaHei UI",system-ui,sans-serif;
+  -webkit-font-smoothing:antialiased;
+  overflow-x:hidden;
+}
+a{color:inherit;text-decoration:none;}
+.mono{font-family:"Cascadia Mono","Consolas",ui-monospace,monospace;}
+
+.atmos{position:fixed;inset:0;pointer-events:none;z-index:0;overflow:hidden;}
+.glow{
+  position:absolute;inset:-30%;
+  background:radial-gradient(620px circle at 50% 22%,rgba(255,255,255,.055),rgba(255,255,255,.015) 46%,transparent 70%);
+  animation:drift 24s ease-in-out infinite;
+}
+@keyframes drift{
+  0%,100%{transform:translate(-2%,-1.5%) scale(1)}
+  50%{transform:translate(2%,1.5%) scale(1.08)}
+}
+.grid-floor{
+  position:absolute;left:-10%;right:-10%;bottom:-14%;height:64%;opacity:.22;
+  background-image:
+    linear-gradient(rgba(255,255,255,.10) 1px,transparent 1px),
+    linear-gradient(90deg,rgba(255,255,255,.10) 1px,transparent 1px);
+  background-size:64px 64px;
+  transform:perspective(520px) rotateX(64deg);
+  mask-image:linear-gradient(to top,rgba(0,0,0,.85),transparent 78%);
+  -webkit-mask-image:linear-gradient(to top,rgba(0,0,0,.85),transparent 78%);
+  animation:gridScroll 12s linear infinite;
+}
+@keyframes gridScroll{from{background-position:0 0}to{background-position:0 64px}}
+.grain{
+  position:absolute;inset:-50%;opacity:.035;
+  background-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='140' height='140'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='3'/></filter><rect width='140' height='140' filter='url(%23n)'/></svg>");
+  animation:grainShift 8s steps(8) infinite;
+}
+@keyframes grainShift{
+  0%{transform:translate(0,0)}12.5%{transform:translate(-3%,2%)}25%{transform:translate(2%,-3%)}
+  37.5%{transform:translate(-2%,-2%)}50%{transform:translate(3%,1%)}62.5%{transform:translate(-1%,3%)}
+  75%{transform:translate(2%,2%)}87.5%{transform:translate(-3%,-1%)}100%{transform:translate(0,0)}
+}
+.vignette{
+  position:absolute;inset:0;
+  background:radial-gradient(120% 100% at 50% 45%,transparent 42%,rgba(0,0,0,.55) 100%);
+}
+
+.rv,.rv-l,.rv-r{opacity:0;transform:translateY(18px);
+  transition:opacity .7s var(--ease),transform .7s var(--ease);}
+.rv-l{transform:translateX(-14px);}
+.rv-r{transform:translateX(14px);}
+.rv.in,.rv-l.in,.rv-r.in{opacity:1;transform:none;}
+
+.nav{
+  position:fixed;top:0;left:0;right:0;z-index:50;
+  display:flex;align-items:center;justify-content:space-between;
+  padding:22px 40px;
+  transition:background .45s ease,backdrop-filter .45s ease,border-color .45s ease,padding .45s ease;
+  border-bottom:1px solid transparent;
+}
+.nav.stuck{
+  background:rgba(14,14,17,.72);
+  -webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);
+  border-bottom-color:var(--line);
+  padding:14px 40px;
+}
+.nav-links{display:flex;align-items:center;gap:26px;font-size:10px;letter-spacing:2.6px;color:var(--text-faint);text-transform:uppercase;}
+.nav-links a{transition:color .3s;}
+.nav-links a:hover{color:var(--text);}
+.nav-links .ver{font-size:9px;letter-spacing:1.6px;color:#3f3f48;padding-left:8px;border-left:1px solid var(--line);}
+.logo{display:flex;align-items:center;gap:10px;}
+.logo .lm{width:9px;height:9px;background:var(--accent);box-shadow:0 0 12px rgba(255,255,255,.6);}
+.logo .lt{font-size:14px;letter-spacing:5px;font-weight:300;color:#ededed;}
+
+.sec{position:relative;z-index:1;max-width:1180px;margin:0 auto;padding:110px 40px;}
+.eyebrow{font-size:10.5px;letter-spacing:5px;color:var(--text-faint);text-transform:uppercase;}
+.rule{height:1px;width:0;background:linear-gradient(90deg,rgba(255,255,255,.5),transparent);
+  transition:width 1.1s var(--ease);}
+.rule.in{width:300px;}
+
+.hero{min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;
+  text-align:center;padding-top:130px;padding-bottom:90px;position:relative;z-index:1;}
+.hero-mark{
+  width:64px;height:64px;margin:0 auto 30px;
+  background:var(--accent);box-shadow:0 0 40px rgba(255,255,255,.42);
+  opacity:0;transform:scale(.4) rotate(12deg);
+  transition:transform .9s cubic-bezier(.16,1,.3,1),opacity .6s ease;
+}
+.hero-mark.in{transform:scale(1) rotate(0);opacity:1;}
+.hero-title{
+  font-size:64px;font-weight:200;letter-spacing:18px;text-indent:18px;color:#f2f2f2;
+  opacity:0;transform:translateY(14px);
+  transition:opacity .9s ease .1s,transform .9s var(--ease) .1s;
+}
+.hero-title.in{opacity:1;transform:none;}
+.hero-layer{margin-top:10px;font-size:12px;letter-spacing:7px;color:var(--text-faint);
+  opacity:0;transition:opacity .9s ease .35s;}
+.hero-layer.in{opacity:1;}
+.hero-rule{margin:30px auto 0;width:0;height:1px;
+  background:linear-gradient(90deg,transparent,rgba(255,255,255,.55),transparent);
+  transition:width 1.1s var(--ease) .45s;}
+.hero-rule.in{width:340px;}
+.hero-tag{margin-top:22px;font-size:13px;letter-spacing:3.4px;color:var(--text-dim);
+  opacity:0;transform:translateY(8px);transition:opacity .8s ease .7s,transform .8s ease .7s;}
+.hero-tag.in{opacity:1;transform:none;}
+.hero-cta{margin-top:42px;display:flex;gap:14px;flex-wrap:wrap;justify-content:center;
+  opacity:0;transform:translateY(10px);transition:opacity .8s ease .95s,transform .8s ease .95s;}
+.hero-cta.in{opacity:1;transform:none;}
+
+.btn{
+  position:relative;overflow:hidden;display:inline-flex;align-items:center;justify-content:center;
+  height:46px;padding:0 30px;border:1px solid var(--line-strong);
+  font-size:11.5px;letter-spacing:3px;color:var(--text-dim);background:transparent;
+  transition:color .35s,border-color .35s,background .35s,box-shadow .35s;cursor:pointer;
+}
+.btn:hover{color:#f0f0f0;border-color:rgba(255,255,255,.3);}
+.btn.primary{
+  background:linear-gradient(180deg,#4b4b4b,#383838);color:#f2f2f2;border-color:var(--line-strong);
+}
+.btn.primary:hover{box-shadow:0 0 30px rgba(255,255,255,.18);background:linear-gradient(180deg,#5b5b5b,#464646);}
+.btn .sheen{
+  position:absolute;inset:-40% -10%;pointer-events:none;
+  background:linear-gradient(115deg,transparent 34%,rgba(255,255,255,.28) 50%,transparent 66%);
+  transform:translateX(-140%) skewX(-10deg);
+}
+.btn:hover .sheen{animation:sheen .95s cubic-bezier(.3,.7,.3,1) both;}
+@keyframes sheen{from{transform:translateX(-140%) skewX(-10deg)}to{transform:translateX(140%) skewX(-10deg)}}
+
+.scroll-hint{position:absolute;left:50%;bottom:34px;transform:translateX(-50%);
+  font-size:9px;letter-spacing:3px;color:#3f3f48;opacity:0;transition:opacity 1s ease 1.6s;}
+.scroll-hint.in{opacity:1;}
+.scroll-hint::after{content:"";display:block;width:1px;height:26px;margin:12px auto 0;
+  background:linear-gradient(to bottom,rgba(255,255,255,.4),transparent);
+  animation:hintPulse 2s ease-in-out infinite;}
+@keyframes hintPulse{0%,100%{opacity:.25;transform:scaleY(.7)}50%{opacity:1;transform:scaleY(1)}}
+
+.feat-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-top:44px;}
+.card{
+  position:relative;overflow:hidden;
+  border:1px solid var(--line);background:linear-gradient(180deg,rgba(255,255,255,.035),rgba(255,255,255,.008));
+  padding:24px 22px 22px;
+  transition:border-color .4s,transform .4s var(--ease),background .4s;
+}
+.card:hover{border-color:var(--line-strong);transform:translateY(-3px);}
+.card .fi{width:8px;height:8px;background:#5c5c66;margin-bottom:18px;
+  transition:background .5s,box-shadow .5s;}
+.card.in .fi{background:#e0e0e0;box-shadow:0 0 12px rgba(255,255,255,.6);}
+.card h3{font-size:15px;font-weight:600;letter-spacing:1.2px;color:#ededed;margin-bottom:9px;}
+.card p{font-size:12px;line-height:1.8;color:var(--text-dim);}
+.card .sweep{
+  position:absolute;inset:-40% -20%;pointer-events:none;
+  background:linear-gradient(115deg,transparent 38%,rgba(255,255,255,.16) 50%,transparent 62%);
+  transform:translateX(-130%) skewX(-10deg);
+}
+.card.in .sweep{animation:sweep .95s cubic-bezier(.3,.7,.3,1) both;}
+@keyframes sweep{from{transform:translateX(-130%) skewX(-10deg)}to{transform:translateX(130%) skewX(-10deg)}}
+
+.p2p-head{text-align:center;margin-bottom:52px;}
+.p2p-head h2{font-size:26px;font-weight:300;letter-spacing:5px;color:#f0f0f0;}
+.p2p-head span{display:block;margin-top:13px;font-size:11.5px;letter-spacing:4px;color:var(--text-faint);}
+.p2p-body{display:grid;grid-template-columns:minmax(0,1fr) 210px minmax(0,1fr);align-items:center;}
+.node{
+  border:1px solid var(--line);background:var(--panel);padding:22px 20px;
+  transition:border-color .6s,box-shadow .6s;
+}
+.node.active{border-color:rgba(255,255,255,.28);
+  box-shadow:0 0 30px rgba(255,255,255,.10),inset 0 0 26px rgba(255,255,255,.04);}
+.node .ntag{font-size:9.5px;letter-spacing:3px;color:var(--text-faint);text-transform:uppercase;}
+.node h4{margin-top:8px;font-size:14px;font-weight:600;letter-spacing:1px;color:#eaeaea;}
+.node .nline{margin-top:15px;height:1px;background:var(--line);}
+.node .nstate{margin-top:13px;font-size:11px;letter-spacing:1.6px;color:var(--text-faint);}
+.node.active .nstate{color:#dcdcdc;}
+
+.wire{position:relative;height:1px;}
+.wire .rail{position:absolute;left:0;right:0;top:0;height:1px;background:var(--line-strong);opacity:0;transition:opacity .5s;}
+.wire.on .rail{opacity:1;}
+.wire .packet{
+  position:absolute;top:-1px;left:0;width:34px;height:3px;
+  background:linear-gradient(90deg,transparent,#f0f0f0);
+  filter:drop-shadow(0 0 6px rgba(255,255,255,.85));opacity:0;
+}
+.wire.active .packet{animation:packetMove 1.08s linear infinite;}
+@keyframes packetMove{0%{left:0;opacity:0}12%{opacity:1}88%{opacity:1}100%{left:100%;opacity:0}}
+
+.code-box{
+  position:relative;z-index:2;text-align:center;margin:0 -1px;
+  border:1px solid var(--line);background:var(--panel-2);padding:15px 10px;
+  transition:border-color .5s;
+}
+.code-box.on{border-color:rgba(255,255,255,.24);}
+.code-box .lab{font-size:9px;letter-spacing:2.6px;color:var(--text-faint);text-transform:uppercase;}
+.conn-code{margin-top:10px;font-size:13px;letter-spacing:2.2px;color:#ededed;word-break:break-all;line-height:1.5;}
+.conn-code .caret{display:inline-block;width:6px;height:14px;background:#e0e0e0;vertical-align:-2px;
+  box-shadow:0 0 8px rgba(255,255,255,.7);animation:blink 1s steps(2) infinite;}
+@keyframes blink{0%,100%{opacity:1}50%{opacity:0}}
+.p2p-foot{margin-top:46px;text-align:center;font-size:11px;letter-spacing:2.4px;color:var(--text-faint);}
+
+.mem-head{display:flex;align-items:flex-end;justify-content:space-between;margin-bottom:28px;gap:16px;flex-wrap:wrap;}
+.mem-head h2{font-size:23px;font-weight:300;letter-spacing:4.5px;color:#f0f0f0;}
+.mem-head .badge{font-size:9.5px;letter-spacing:2.6px;color:var(--text-faint);
+  border:1px solid var(--line);padding:5px 10px;}
+.mem-body{display:grid;grid-template-columns:minmax(0,300px) minmax(0,1fr);gap:14px;}
+.mem-side{border:1px solid var(--line);background:var(--panel);}
+.mem-side .phead{padding:11px 14px;border-bottom:1px solid var(--line);
+  font-size:9.5px;letter-spacing:2.6px;color:var(--text-faint);text-transform:uppercase;}
+.proc-row{display:flex;align-items:center;justify-content:space-between;
+  padding:10px 14px;border-bottom:1px solid rgba(255,255,255,.04);
+  font-size:11.5px;color:var(--text-dim);}
+.proc-row.sel{background:rgba(255,255,255,.055);color:#f0f0f0;box-shadow:inset 2px 0 0 #e6e6e6;}
+.proc-row .dot{width:6px;height:6px;background:#4f4f58;margin-right:9px;flex:0 0 auto;}
+.proc-row.sel .dot{background:#e6e6e6;box-shadow:0 0 10px rgba(255,255,255,.7);}
+.proc-row .pid{font-size:10px;color:var(--text-faint);letter-spacing:1.4px;}
+.proc-row.sel .pid{color:#a5a5ad;}
+.proc-row .nm{flex:1 1 auto;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;}
+.region-list{border-top:1px solid var(--line);padding:8px 0;}
+.region-row{padding:5px 14px;display:flex;justify-content:space-between;
+  font-size:10px;letter-spacing:.6px;color:var(--text-faint);
+  opacity:0;transform:translateX(-6px);transition:opacity .4s ease,transform .4s ease;
+  font-family:"Consolas",ui-monospace,monospace;}
+.region-row.on{opacity:1;transform:none;}
+.region-row .rg-right{color:#5c5c66;}
+.region-row.rw{color:#b9b9c2;}
+.region-row.rw .rg-right{color:#8a8a92;}
+
+.mem-main{display:flex;flex-direction:column;gap:12px;min-width:0;}
+.hexpanel{border:1px solid var(--line);background:var(--panel-2);position:relative;overflow:hidden;}
+.hex-head{display:flex;justify-content:space-between;gap:12px;padding:10px 14px;
+  border-bottom:1px solid var(--line);font-size:9.5px;letter-spacing:2.4px;color:var(--text-faint);}
+.hex-head .addr{color:#c8c8d0;letter-spacing:1.4px;white-space:nowrap;}
+.hex-grid{display:grid;grid-template-columns:112px minmax(0,1fr) 128px;gap:0 18px;
+  padding:12px 14px 14px;font-family:"Consolas",ui-monospace,monospace;
+  font-size:11px;line-height:1.95;}
+.hex-line{display:contents;}
+.hex-line > span{opacity:0;transition:opacity .32s ease,transform .32s ease;transform:translateY(4px);}
+.hex-line.vis > span{opacity:1;transform:none;}
+.hex-addr{color:#5a5a64;}
+.hex-bytes{color:#9d9da6;white-space:pre;letter-spacing:.2px;}
+.hex-bytes .hl{color:#fff;background:rgba(255,255,255,.13);
+  box-shadow:0 0 12px rgba(255,255,255,.22);padding:0 1px;}
+.hex-ascii{color:#61616b;letter-spacing:1px;}
+.hex-ascii .hl{color:#e8e8e8;}
+.scanbar{padding:0 14px 12px;display:flex;align-items:center;gap:10px;}
+.scan-label{font-size:9.5px;letter-spacing:2.4px;color:var(--text-faint);flex:0 0 auto;}
+.scan-track{flex:1 1 auto;height:2px;background:rgba(255,255,255,.1);position:relative;overflow:hidden;}
+.scan-fill{position:absolute;inset:0 auto 0 0;width:0;background:#eaeaea;
+  box-shadow:0 0 12px rgba(255,255,255,.7);transition:width 1.5s cubic-bezier(.3,.1,.2,1);}
+.scan-count{font-size:10px;letter-spacing:1.4px;color:var(--text-dim);flex:0 0 auto;
+  font-family:"Consolas",ui-monospace,monospace;}
+.mem-foot{font-size:9.5px;letter-spacing:2.6px;color:#4e4e58;text-align:right;}
+
+.aria-head{text-align:center;margin-bottom:44px;}
+.aria-head h2{font-size:24px;font-weight:300;letter-spacing:4.5px;color:#f0f0f0;}
+.aria-head span{display:block;margin-top:12px;font-size:10.5px;letter-spacing:3.4px;color:var(--text-faint);}
+.seg-wrap{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:26px;align-items:center;}
+.seg-bars{border:1px solid var(--line);background:var(--panel);padding:16px 18px;}
+.seg-top{display:flex;justify-content:space-between;font-size:9.5px;letter-spacing:2.4px;
+  color:var(--text-faint);margin-bottom:13px;}
+.seg-top .live{color:#cfcfd6;}
+.seg-stack{display:flex;flex-direction:column;gap:5px;}
+.seg{position:relative;height:13px;background:rgba(255,255,255,.05);overflow:hidden;}
+.seg .fill{position:absolute;inset:0 auto 0 0;width:0;
+  background:linear-gradient(90deg,rgba(255,255,255,.28),rgba(255,255,255,.6));
+  box-shadow:0 0 10px rgba(255,255,255,.3);}
+.seg .idx{position:absolute;left:6px;top:0;bottom:0;display:flex;align-items:center;
+  font-size:8px;letter-spacing:1px;color:#5f5f69;font-family:"Consolas",ui-monospace,monospace;}
+.seg-meta{margin-top:14px;display:flex;justify-content:space-between;
+  font-size:10px;letter-spacing:1.4px;color:var(--text-dim);font-family:"Consolas",ui-monospace,monospace;}
+.seg-meta .spd{color:#e2e2e8;}
+.stat-col{display:flex;flex-direction:column;gap:10px;}
+.stat{border:1px solid var(--line);background:var(--panel);padding:14px 16px;}
+.stat .k{font-size:9px;letter-spacing:2.6px;color:var(--text-faint);text-transform:uppercase;}
+.stat .v{margin-top:7px;font-size:19px;font-weight:200;letter-spacing:1.5px;color:#f0f0f0;
+  font-family:"Consolas",ui-monospace,monospace;}
+.stat .v small{font-size:10px;letter-spacing:1.6px;color:var(--text-faint);margin-left:5px;}
+.aria-foot{margin-top:36px;text-align:center;font-size:9.5px;letter-spacing:2.6px;color:#4e4e58;}
+
+.cmp-head{text-align:center;margin-bottom:36px;}
+.cmp-head h2{font-size:24px;font-weight:300;letter-spacing:4.5px;color:#f0f0f0;}
+.cmp-head span{display:block;margin-top:12px;font-size:10.5px;letter-spacing:3.2px;color:var(--text-faint);}
+.cmp-grid{display:grid;grid-template-columns:minmax(0,1fr) 52px minmax(0,1fr);align-items:stretch;}
+.cmp-col{border:1px solid var(--line);background:var(--panel);}
+.cmp-col .col-top{padding:12px 16px;border-bottom:1px solid var(--line);
+  display:flex;justify-content:space-between;align-items:center;gap:10px;}
+.cmp-col .col-name{font-size:15px;font-weight:300;letter-spacing:3px;color:#ededed;}
+.cmp-col.legacy .col-name{color:#b7b7c0;}
+.cmp-col .col-tag{font-size:8.5px;letter-spacing:2.2px;color:var(--text-faint);
+  border:1px solid var(--line);padding:3px 7px;white-space:nowrap;}
+.cmp-col.legacy .col-tag{color:#8d8d96;}
+.cmp-row{display:flex;justify-content:space-between;gap:14px;
+  padding:9px 16px;border-bottom:1px solid rgba(255,255,255,.04);
+  font-size:10.5px;letter-spacing:.5px;
+  opacity:0;transform:translateX(-8px);transition:opacity .45s ease,transform .45s ease;}
+.cmp-col.legacy .cmp-row{transform:translateX(8px);}
+.cmp-row.on{opacity:1;transform:none;}
+.cmp-row .k{color:var(--text-faint);flex:0 0 auto;}
+.cmp-row .v{color:#cfcfd6;text-align:right;font-family:"Consolas",ui-monospace,monospace;
+  font-size:10px;letter-spacing:.4px;}
+.cmp-col.legacy .cmp-row .v{color:#8f8f98;}
+.cmp-vs{display:flex;align-items:center;justify-content:center;
+  font-size:10px;letter-spacing:2.4px;color:#4e4e58;}
+.cmp-foot{margin-top:32px;text-align:center;font-size:9.5px;letter-spacing:2.6px;color:#4e4e58;}
+
+.launch{text-align:center;max-width:760px;margin:0 auto;}
+.launch h2{font-size:22px;font-weight:300;letter-spacing:4px;color:#f0f0f0;}
+.launch-sub{margin-top:13px;font-size:11px;letter-spacing:3px;color:var(--text-faint);}
+.launch-btn{
+  position:relative;overflow:hidden;margin:46px auto 0;width:360px;max-width:100%;height:58px;
+  border:1px solid var(--line-strong);background:linear-gradient(180deg,#4b4b4b,#383838);
+  color:#f2f2f2;font-size:14px;font-weight:600;letter-spacing:7px;
+  display:flex;align-items:center;justify-content:center;
+  transition:background .4s,box-shadow .4s;
+}
+.launch-btn.press{background:linear-gradient(180deg,#5b5b5b,#464646);
+  box-shadow:0 0 38px rgba(255,255,255,.22),inset 0 0 26px rgba(255,255,255,.08);}
+.launch-btn .shine{position:absolute;inset:-40% -10%;pointer-events:none;
+  background:linear-gradient(115deg,transparent 34%,rgba(255,255,255,.3) 50%,transparent 66%);
+  transform:translateX(-140%) skewX(-10deg);}
+.launch-btn.press .shine{animation:sheen 1s cubic-bezier(.3,.7,.3,1) both;}
+.bar-wrap{margin:34px auto 0;width:360px;max-width:100%;}
+.bar{height:2px;background:rgba(255,255,255,.10);position:relative;overflow:hidden;}
+.bar-fill{position:absolute;inset:0 auto 0 0;width:0;background:#eaeaea;
+  box-shadow:0 0 12px rgba(255,255,255,.7);transition:width 1.2s cubic-bezier(.4,.05,.2,1);}
+.bar-label{margin-top:12px;font-size:10px;letter-spacing:2.6px;color:var(--text-faint);
+  text-align:left;display:flex;justify-content:space-between;}
+.bar-label .bar-pct{color:var(--text-dim);}
+.log{margin:26px auto 0;width:360px;max-width:100%;text-align:left;font-size:10.5px;line-height:1.95;
+  color:var(--text-faint);min-height:88px;}
+.log div{opacity:0;transform:translateX(-8px);transition:opacity .45s ease,transform .45s ease;}
+.log div.on{opacity:1;transform:none;}
+.log .ok{color:#b9d8b9;}
+.log .dim{color:var(--text-faint);}
+
+.outro{text-align:center;}
+.outro-mark{width:38px;height:38px;background:var(--accent);margin:0 auto 32px;
+  box-shadow:0 0 34px rgba(255,255,255,.45);}
+.outro-title{font-size:44px;font-weight:200;letter-spacing:14px;text-indent:14px;color:#f2f2f2;}
+.outro-sub{margin-top:20px;font-size:11px;letter-spacing:4px;color:var(--text-faint);}
+.outro-rule{margin:30px auto 0;width:0;height:1px;
+  background:linear-gradient(90deg,transparent,rgba(255,255,255,.4),transparent);
+  transition:width 1s ease;}
+.outro-rule.in{width:260px;}
+.outro-note{margin-top:24px;font-size:10px;letter-spacing:2.6px;color:#4a4a52;}
+.final-cta{margin-top:44px;display:flex;gap:14px;justify-content:center;flex-wrap:wrap;}
+
+footer{position:relative;z-index:1;max-width:1180px;margin:0 auto;
+  padding:44px 40px 60px;display:flex;align-items:center;justify-content:space-between;
+  gap:20px;border-top:1px solid var(--line);}
+footer .f-links{display:flex;gap:22px;font-size:9.5px;letter-spacing:2.4px;color:var(--text-faint);}
+footer .f-links a:hover{color:var(--text);}
+footer .f-note{font-size:9.5px;letter-spacing:2.2px;color:#3f3f48;}
+
+@media (max-width:900px){
+  .feat-grid{grid-template-columns:repeat(2,1fr);}
+  .p2p-body{grid-template-columns:1fr;gap:18px;}
+  .wire{height:auto;padding:26px 0;}
+  .wire .rail{top:0;bottom:0;height:auto;width:1px;left:50%;right:auto;}
+  .wire .packet{width:3px;height:26px;top:0;left:-1px;
+    background:linear-gradient(180deg,transparent,#f0f0f0);}
+  .wire.active .packet{animation:packetDrop 1.08s linear infinite;}
+  @keyframes packetDrop{0%{top:0;opacity:0}12%{opacity:1}88%{opacity:1}100%{top:100%;opacity:0}}
+  .code-box{margin:0 auto;width:min(320px,100%);}
+  .mem-body{grid-template-columns:1fr;}
+  .seg-wrap{grid-template-columns:1fr;gap:18px;}
+  .stat-col{flex-direction:row;flex-wrap:wrap;}
+  .stat{flex:1 1 140px;}
+  .nav{padding:16px 22px;}
+  .nav-links{gap:15px;font-size:9px;}
+  .nav-links a:nth-child(1),.nav-links a:nth-child(4){display:none;}
+  footer{padding:36px 22px;flex-direction:column;align-items:flex-start;}
+}
+@media (max-width:600px){
+  .sec{padding:76px 18px;}
+  .feat-grid{grid-template-columns:1fr;}
+  .hero-title{font-size:40px;letter-spacing:10px;text-indent:10px;}
+  .hero-layer{letter-spacing:4px;font-size:10px;}
+  .nav .ver{display:none;}
+  .hex-grid{grid-template-columns:minmax(0,92px) minmax(0,1fr);font-size:10px;gap:0 10px;}
+  .hex-bytes{white-space:normal;word-break:break-all;}
+  .hex-ascii{display:none;}
+  .cmp-row{gap:8px;}
+  .cmp-row .v{word-break:break-word;}
+  .seg-meta{flex-direction:column;gap:4px;}
+  .p2p-head h2,.mem-head h2,.aria-head h2,.cmp-head h2{font-size:19px;letter-spacing:3px;}
+}
+@media (prefers-reduced-motion:reduce){
+  .rv,.rv-l,.rv-r,.hero-mark,.hero-title,.hero-layer,.hero-tag,.hero-cta,.scroll-hint{opacity:1;transform:none;transition:none;}
+  .rule.in,.hero-rule.in,.outro-rule.in{width:300px;transition:none;}
+  .card .sweep,.grain,.grid-floor,.scroll-hint::after,.wire.active .packet,.conn-code .caret{animation:none;}
+  html{scroll-behavior:auto;}
+}
+::selection{background:rgba(255,255,255,.15);}
+::-webkit-scrollbar{width:9px;}
+::-webkit-scrollbar-track{background:#0b0b0e;}
+::-webkit-scrollbar-thumb{background:#2a2a31;border-radius:0;}
+::-webkit-scrollbar-thumb:hover{background:#3a3a44;}
+</style>
+</head>
+<body>
+
+<div class="atmos">
+  <div class="glow"></div>
+  <div class="grid-floor"></div>
+  <div class="grain"></div>
+  <div class="vignette"></div>
+</div>
+
+<nav class="nav" id="nav">
+  <a class="logo" href="#top"><span class="lm"></span><span class="lt">OpenMCL</span></a>
+  <div class="nav-links">
+    <a href="#features">功能</a>
+    <a href="#p2p">联机</a>
+    <a href="#memory">内存</a>
+    <a href="#versions">工具</a>
+    <a class="dl-btn" href="https://github.com/Gl1ding747/OpenMCL/releases/latest" target="_blank" rel="noopener noreferrer">下载</a>
+    <span class="ver mono" id="verTag">v1.0.1</span>
+  </div>
+</nav>
+
+<section class="hero" id="top">
+  <div class="hero-mark" id="heroMark"></div>
+  <h1 class="hero-title" id="heroTitle">Open</h1>
+  <div class="hero-layer" id="heroLayer">MINECRAFT&nbsp;&nbsp;LAUNCHER</div>
+  <div class="hero-rule" id="heroRule"></div>
+  <div class="hero-tag" id="heroTag">More than a Minecraft Launcher</div>
+  <div class="hero-cta" id="heroCta">
+    <a class="btn primary dl-btn" href="https://github.com/Gl1ding747/OpenMCL/releases/latest" target="_blank" rel="noopener noreferrer">下载<span class="sheen"></span></a>
+    <a class="btn" href="#features">了解功能<span class="sheen"></span></a>
+  </div>
+  <div class="scroll-hint" id="scrollHint">SCROLL</div>
+</section>
+
+<section class="sec" id="features">
+  <div class="eyebrow rv">WHAT&nbsp;&nbsp;IT&nbsp;&nbsp;DOES</div>
+  <div class="rule" id="featRule"></div>
+  <div class="feat-grid">
+    <div class="card rv" data-delay="0"><div class="sweep"></div><div class="fi"></div>
+      <h3>P2P Multiplayer</h3><p>WebRTC 点对点隧道，任意 TCP 服务直通，无需端口映射与驱动。</p></div>
+    <div class="card rv" data-delay="80"><div class="sweep"></div><div class="fi"></div>
+      <h3>One-Code Join</h3><p>服务端生成一次性识别码，客户端粘贴即可连接，支持多客户端管理。</p></div>
+    <div class="card rv" data-delay="160"><div class="sweep"></div><div class="fi"></div>
+      <h3>Instance Manager</h3><p>版本下载、实例创建与导入、独立 Java 与 JVM 参数，一键启动。</p></div>
+    <div class="card rv" data-delay="240"><div class="sweep"></div><div class="fi"></div>
+      <h3>Loader Support</h3><p>Forge / Fabric / NeoForge / Quilt，自动解析依赖并安装。</p></div>
+    <div class="card rv" data-delay="320"><div class="sweep"></div><div class="fi"></div>
+      <h3>Multi-Thread Download</h3><p>aria2 16 连接并行、单文件 8 段分割、字节级续传，缺失时自动回退线程池。</p></div>
+    <div class="card rv" data-delay="400"><div class="sweep"></div><div class="fi"></div>
+      <h3>Memory Access</h3><p>读取 / 写入 / 扫描运行中进程内存，十六进制转储与区域枚举，无需内核驱动。</p></div>
+  </div>
+</section>
+
+<section class="sec" id="p2p">
+  <div class="p2p-head">
+    <h2 class="rv">PEER&nbsp;&nbsp;TO&nbsp;&nbsp;PEER</h2>
+    <span class="rv" data-delay="160">无需公网中转 &nbsp;·&nbsp; 无需 VPN 驱动</span>
+  </div>
+  <div class="p2p-body">
+    <div class="node rv-l" id="nodeA">
+      <div class="ntag">Host</div><h4>Server</h4>
+      <div class="nline"></div>
+      <div class="nstate" id="stateA">Standby</div>
+    </div>
+
+    <div class="wire" id="wire">
+      <div class="code-box" id="codeBox">
+        <div class="lab">Connection Code</div>
+        <div class="conn-code mono" id="codeText"></div>
+      </div>
+      <div class="rail"></div>
+      <div class="packet"></div>
+      <div class="packet" style="animation-delay:.36s"></div>
+      <div class="packet" style="animation-delay:.72s"></div>
+    </div>
+
+    <div class="node rv-r" id="nodeB">
+      <div class="ntag">Guest</div><h4>Client</h4>
+      <div class="nline"></div>
+      <div class="nstate" id="stateB">Waiting</div>
+    </div>
+  </div>
+  <div class="p2p-foot rv" data-delay="120">TCP &nbsp;OVER&nbsp; DATACHANNEL &nbsp;·&nbsp;  NAT TRAVERSAL WITH STUN</div>
+</section>
+
+<section class="sec" id="memory">
+  <div class="mem-head">
+    <h2 class="rv">MEMORY&nbsp;&nbsp;ACCESS</h2>
+    <div class="badge rv" data-delay="140">WINDOWS &nbsp;·&nbsp; CTYPES</div>
+  </div>
+
+  <div class="mem-body">
+    <div class="mem-side rv-l" id="memSide">
+      <div class="phead">Java Processes</div>
+      <div class="proc-row sel" id="proc0"><span class="dot"></span><span class="nm">1.20.6</span><span class="pid" id="procPid">pid 8724</span></div>
+      <div class="proc-row" id="proc1"><span class="dot"></span><span class="nm">1.8.9</span><span class="pid">pid 5120</span></div>
+      <div class="proc-row" id="proc2"><span class="dot"></span><span class="nm">26.3</span><span class="pid">pid 3396</span></div>
+      <div class="region-list" id="regionList">
+        <div class="region-row" data-i="0"><span>0x00000000</span><span class="rg-right">IMAGE</span></div>
+        <div class="region-row rw" data-i="1"><span>0x0A3F2000</span><span class="rg-right">RW · 64 KB</span></div>
+        <div class="region-row" data-i="2"><span>0x0B12A000</span><span class="rg-right">MAPPED</span></div>
+        <div class="region-row rw" data-i="3"><span>0x1C480000</span><span class="rg-right">RW · 1.2 MB</span></div>
+        <div class="region-row rw" data-i="4"><span>0x2F004000</span><span class="rg-right">RW · 4 KB</span></div>
+        <div class="region-row" data-i="5"><span>0x7FFE0000</span><span class="rg-right">GUARD</span></div>
+      </div>
+    </div>
+
+    <div class="mem-main">
+      <div class="hexpanel" id="hexPanel">
+        <div class="hex-head">
+          <span>HEX DUMP &nbsp;·&nbsp; READPROCESSMEMORY</span>
+          <span class="addr">0x1C480000</span>
+        </div>
+        <div class="hex-grid" id="hexGrid">
+          <div class="hex-line"><span class="hex-addr">1C480000</span><span class="hex-bytes">4D 5A 90 00 03 00 00 00 04 00 00 00 FF FF 00 00</span><span class="hex-ascii">MZ..............</span></div>
+          <div class="hex-line"><span class="hex-addr">1C480010</span><span class="hex-bytes">B8 00 00 00 00 00 00 00 40 00 00 00 00 00 00 00</span><span class="hex-ascii">........@.......</span></div>
+          <div class="hex-line"><span class="hex-addr">1C480020</span><span class="hex-bytes">00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00</span><span class="hex-ascii">................</span></div>
+          <div class="hex-line"><span class="hex-addr">1C480030</span><span class="hex-bytes">00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00</span><span class="hex-ascii">................</span></div>
+          <div class="hex-line"><span class="hex-addr">1C480040</span><span class="hex-bytes">0E 1F BA 0E 00 B4 09 CD 21 B8 01 4C CD 21 54 68</span><span class="hex-ascii">....!..L.!Th</span></div>
+          <div class="hex-line"><span class="hex-addr">1C480050</span><span class="hex-bytes">69 73 20 70 72 6F 67 72 61 6D 20 63 61 6E 6E 6F</span><span class="hex-ascii">is program canno</span></div>
+          <div class="hex-line"><span class="hex-addr">1C480060</span><span class="hex-bytes">74 20 62 65 20 72 75 6E 20 69 6E 20 44 4F 53 20</span><span class="hex-ascii">t be run in DOS </span></div>
+          <div class="hex-line"><span class="hex-addr">1C480070</span><span class="hex-bytes">6D 6F 64 65 2E 0D 0D 0A 24 00 00 00 00 00 00 00</span><span class="hex-ascii">mode....$.......</span></div>
+        </div>
+        <div class="scanbar">
+          <span class="scan-label">SCAN</span>
+          <div class="scan-track"><div class="scan-fill" id="scanFill"></div></div>
+          <span class="scan-count" id="scanCount">idle</span>
+        </div>
+      </div>
+      <div class="mem-foot rv" data-delay="120">READ &nbsp;WRITE &nbsp;SCAN &nbsp;·&nbsp; NO KERNEL DRIVER REQUIRED</div>
+    </div>
+  </div>
+</section>
+
+<section class="sec" id="download">
+  <div class="aria-head">
+    <h2 class="rv">MULTI-CONNECTION&nbsp;&nbsp;DOWNLOAD</h2>
+    <span class="rv" data-delay="160">ARIA2 &nbsp;·&nbsp; SPLIT &nbsp;8 &nbsp;·&nbsp; 16 CONNECTIONS &nbsp;PER&nbsp;SERVER</span>
+  </div>
+
+  <div class="seg-wrap">
+    <div class="seg-bars rv" id="segBars">
+      <div class="seg-top"><span>assets / objects</span><span class="live">16 ACTIVE</span></div>
+      <div class="seg-stack" id="segStack"></div>
+      <div class="seg-meta">
+        <span id="segDone">0 / 1042 files</span>
+        <span class="spd" id="segSpeed">0.0 MB/s</span>
+      </div>
+    </div>
+
+    <div class="stat-col">
+      <div class="stat rv-r" id="stat1" data-delay="0"><div class="k">Connections</div><div class="v">16<small>parallel</small></div></div>
+      <div class="stat rv-r" id="stat2" data-delay="90"><div class="k">Split per file</div><div class="v">8<small>segments</small></div></div>
+      <div class="stat rv-r" id="stat3" data-delay="180"><div class="k">Resume</div><div class="v">ON<small>byte-level</small></div></div>
+    </div>
+  </div>
+
+  <div class="aria-foot rv" data-delay="120">FALLBACK &nbsp;TO&nbsp; THREADPOOL &nbsp;WHEN&nbsp; ARIA2&nbsp; IS&nbsp; UNAVAILABLE</div>
+</section>
+
+<section class="sec" id="versions">
+  <div class="cmp-head">
+    <h2 class="rv">TWO&nbsp; EDITIONS,&nbsp; ONE&nbsp; ENGINE</h2>
+    <span class="rv" data-delay="160">OPENMCL&nbsp; /&nbsp; OPENMCL&nbsp; LEGACY&nbsp; EDITION</span>
+  </div>
+
+  <div class="cmp-grid">
+    <div class="cmp-col rv" id="cmpModern">
+      <div class="col-top">
+        <div class="col-name">OpenMCL</div>
+        <div class="col-tag">MODERN</div>
+      </div>
+      <div class="cmp-row"><span class="k">Runtime</span><span class="v">Windows10+</span></div>
+      <div class="cmp-row"><span class="k">Toolkit</span><span class="v">PyQt5 + WebRTC</span></div>
+      <div class="cmp-row"><span class="k">Dependencies</span><span class="v">aiortc / numpy / requests</span></div>
+      <div class="cmp-row"><span class="k">Networking</span><span class="v">P2P tunnel · one code</span></div>
+      <div class="cmp-row"><span class="k">Downloads</span><span class="v">aria2 16 conn / 8 split</span></div>
+      <div class="cmp-row"><span class="k">Loader</span><span class="v">Forge · Fabric · NeoForge · Quilt</span></div>
+      <div class="cmp-row"><span class="k">Tools</span><span class="v">macro · minimap · skins · plugins</span></div>
+    </div>
+
+    <div class="cmp-vs rv" data-delay="120">VS</div>
+
+    <div class="cmp-col legacy rv" id="cmpLegacy" data-delay="200">
+      <div class="col-top">
+        <div class="col-name">OpenMCLegacy (Not Released yet)</div>
+        <div class="col-tag">SLIM</div>
+      </div>
+      <div class="cmp-row"><span class="k">Runtime</span><span class="v">Windows2000+/linux/macOS</span></div>
+      <div class="cmp-row"><span class="k">Toolkit</span><span class="v">Tkinter (stdlib)</span></div>
+      <div class="cmp-row"><span class="k">Dependencies</span><span class="v">none</span></div>
+      <div class="cmp-row"><span class="k">Networking</span><span class="v">— (removed)</span></div>
+      <div class="cmp-row"><span class="k">Downloads</span><span class="v">stdlib threads + mirror chain</span></div>
+      <div class="cmp-row"><span class="k">Loader</span><span class="v">version install only</span></div>
+      <div class="cmp-row"><span class="k">Tools</span><span class="v">login · multi-launch · memory view</span></div>
+    </div>
+  </div>
+
+  <div class="cmp-foot rv" data-delay="120">LEGACY &nbsp;TARGETS &nbsp;WINDOWS &nbsp;XP+ &nbsp;·&nbsp; SAME &nbsp;MIRROR &nbsp;CHAIN &nbsp;·&nbsp; SAME &nbsp;ACCOUNT &nbsp;LOGIN</div>
+</section>
+
+<section class="sec" id="launch">
+  <div class="launch">
+    <h2 class="rv">FROM &nbsp;CODE &nbsp;TO &nbsp;GAME</h2>
+    <div class="launch-sub rv" data-delay="140">INSTANCE &nbsp;·&nbsp; LOADER &nbsp;·&nbsp; LAUNCH</div>
+
+    <div class="launch-btn rv" id="launchBtn" data-delay="240"><span class="shine"></span>LAUNCH</div>
+
+    <div class="bar-wrap rv" id="barWrap" data-delay="320">
+      <div class="bar"><div class="bar-fill" id="barFill"></div></div>
+      <div class="bar-label"><span id="barStep">preparing manifest</span><span class="bar-pct" id="barPct">0%</span></div>
+    </div>
+
+    <div class="log mono" id="log">
+      <div data-t="0">› resolving version manifest</div>
+      <div data-t="1">› libraries verified &nbsp;<span class="ok">[sha1 ok]</span></div>
+      <div data-t="2">› assets index ready &nbsp;<span class="ok">[objects cached]</span></div>
+      <div data-t="3" class="dim">› building classpath &nbsp;&lt;<span>312</span> entries&gt;</div>
+      <div data-t="4" class="ok">› launching minecraft &nbsp;[process started]</div>
+    </div>
+  </div>
+</section>
+
+<section class="sec" id="outro">
+  <div class="outro">
+    <div class="outro-mark rv"></div>
+    <div class="outro-title rv" data-delay="90">OpenMCL</div>
+    <div class="outro-sub rv" data-delay="180"></div>
+    <div class="outro-rule" id="oRule"></div>
+    <div class="outro-note rv" data-delay="120">去中心化 / 作者对软件没有任何控制力</div>
+    <div class="final-cta rv" data-delay="240">
+      <a class="btn primary dl-btn" href="https://github.com/Gl1ding747/OpenMCL/releases/latest" target="_blank" rel="noopener noreferrer">下载 Windows 版<span class="sheen"></span></a>
+      <a class="btn" href="#top">回到顶部<span class="sheen"></span></a>
+    </div>
+  </div>
+</section>
+
+<footer>
+  <a class="logo" href="#top"><span class="lm"></span><span class="lt">OpenMCL</span></a>
+  <div class="f-links">
+    <a href="#features">功能</a>
+    <a href="#p2p">联机</a>
+    <a href="#memory">内存</a>
+    <a class="dl-btn" href="https://github.com/Gl1ding747/OpenMCL/releases/latest" target="_blank" rel="noopener noreferrer">下载</a>
+  </div>
+  <div class="f-note">OPEN SOURCE &nbsp;·&nbsp; Unlicense license</div>
+</footer>
+
+<script>
+(function(){
+  "use strict";
+
+  var $ = function(id){ return document.getElementById(id); };
+  var all = function(sel, root){ return Array.prototype.slice.call((root || document).querySelectorAll(sel)); };
+  var reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  var REPO = "Gl1ding747/OpenMCL";
+  var RELEASES = "https://github.com/" + REPO + "/releases";
+  var LATEST = RELEASES + "/latest";
+  var dlBtns = all(".dl-btn");
+
+  function setDlHref(url){
+    dlBtns.forEach(function(a){ a.setAttribute("href", url); });
+  }
+
+  if (dlBtns.length && window.fetch){
+    fetch("https://api.github.com/repos/" + REPO + "/releases/latest", {
+      headers: { "Accept": "application/vnd.github+json" }
+    }).then(function(r){
+      if (!r.ok) throw new Error("http " + r.status);
+      return r.json();
+    }).then(function(d){
+      if (!d) throw new Error("empty");
+      if (d.html_url) setDlHref(d.html_url);
+      var tag = d.tag_name || d.name;
+      if (tag){
+        var ver = $("verTag");
+        var m = String(tag).match(/v?\d+\.\d+[\w.\-]*/i);
+        var short = m ? m[0].replace(/^v/i, "") : String(tag).replace(/^v/i, "");
+        if (ver) ver.textContent = "v" + short;
+      }
+    }).catch(function(){
+      setDlHref(LATEST);
+    });
+  }
+
+  var nav = $("nav");
+  var lastStuck = false;
+  function onScroll(){
+    var stuck = window.scrollY > 40;
+    if (stuck !== lastStuck){
+      nav.classList.toggle("stuck", stuck);
+      lastStuck = stuck;
+    }
+  }
+  window.addEventListener("scroll", onScroll, { passive: true });
+  onScroll();
+
+  var rvEls = all("[data-rv], .rv, .rv-l, .rv-r, .hero-mark, .hero-title, .hero-layer, .hero-tag, .hero-cta, .scroll-hint");
+
+  function reveal(el){
+    if (el.classList.contains("in")) return;
+    var d = el.getAttribute && el.getAttribute("data-delay");
+    if (d) el.style.transitionDelay = (parseInt(d, 10) || 0) + "ms";
+    el.classList.add("in");
+  }
+
+  if (!reduce && "IntersectionObserver" in window){
+    var rvIO = new IntersectionObserver(function(entries){
+      entries.forEach(function(en){
+        if (!en.isIntersecting) return;
+        reveal(en.target);
+        rvIO.unobserve(en.target);
+      });
+    }, { threshold: 0.12, rootMargin: "0px 0px -8% 0px" });
+    rvEls.forEach(function(el){ rvIO.observe(el); });
+  } else {
+    rvEls.forEach(reveal);
+  }
+
+  function watchRule(el){
+    if (!el) return;
+    if (reduce || !("IntersectionObserver" in window)){
+      el.classList.add("in");
+      return;
+    }
+    var io = new IntersectionObserver(function(entries){
+      entries.forEach(function(en){
+        if (!en.isIntersecting) return;
+        el.classList.add("in");
+        io.unobserve(en.target);
+      });
+    }, { threshold: 0.4 });
+    io.observe(el);
+  }
+  watchRule($("featRule"));
+  watchRule($("oRule"));
+
+  var CONN_CODE = "OMCL-7F3K9-QX2M8-VB4N";
+  var chainDone = false;
+
+  function typeCode(){
+    var el = $("codeText");
+    if (!el) return;
+    el.textContent = "";
+    if (reduce){
+      el.textContent = CONN_CODE;
+      return;
+    }
+    var caret = document.createElement("span");
+    caret.className = "caret";
+    el.appendChild(caret);
+    var i = 0;
+    var timer = setInterval(function(){
+      i += 1;
+      caret.insertAdjacentText("beforebegin", CONN_CODE.charAt(i - 1));
+      if (i >= CONN_CODE.length){
+        clearInterval(timer);
+        setTimeout(function(){
+          if (caret.parentNode) caret.parentNode.removeChild(caret);
+        }, 1400);
+      }
+    }, 46);
+  }
+
+  function runChain(){
+    if (chainDone) return;
+    chainDone = true;
+
+    var nodeA = $("nodeA"), nodeB = $("nodeB");
+    var stateA = $("stateA"), stateB = $("stateB");
+    var wire = $("wire"), codeBox = $("codeBox");
+    var k = reduce ? 0 : 1;
+
+    reveal(nodeA);
+    setTimeout(function(){
+      reveal(codeBox);
+      if (stateA) stateA.textContent = "Service running";
+      if (nodeA) nodeA.classList.add("active");
+      typeCode();
+    }, 420 * k);
+
+    setTimeout(function(){
+      if (wire) wire.classList.add("on");
+      reveal(nodeB);
+    }, 2400 * k);
+
+    setTimeout(function(){
+      if (stateB) stateB.textContent = "Handshake\u2026";
+    }, 2850 * k);
+
+    setTimeout(function(){
+      if (wire) wire.classList.add("active");
+      if (nodeB) nodeB.classList.add("active");
+    }, 3550 * k);
+
+    setTimeout(function(){
+      if (stateA) stateA.textContent = "Linked \u00b7 1 peer";
+      if (stateB) stateB.textContent = "Linked \u00b7 tunnel up";
+    }, 3950 * k);
+  }
+
+  var p2pSection = $("p2p");
+  if (p2pSection && "IntersectionObserver" in window){
+    var p2pIO = new IntersectionObserver(function(entries){
+      entries.forEach(function(en){
+        if (!en.isIntersecting) return;
+        runChain();
+        p2pIO.unobserve(en.target);
+      });
+    }, { threshold: 0.08, rootMargin: "0px 0px -60px 0px" });
+    p2pIO.observe(p2pSection);
+  } else {
+    runChain();
+  }
+
+  var memDone = false;
+
+  function runMemory(){
+    if (memDone) return;
+    memDone = true;
+
+    var rows = all(".region-row");
+    var lines = all(".hex-line");
+    var k = reduce ? 0 : 1;
+
+    rows.forEach(function(r, i){
+      setTimeout(function(){ r.classList.add("on"); }, (120 + i * 110) * k);
+    });
+
+    lines.forEach(function(ln, i){
+      setTimeout(function(){
+        ln.classList.add("vis");
+      }, (700 + i * 62) * k);
+    });
+
+    setTimeout(function(){
+      var grid = $("hexGrid");
+      if (!grid) return;
+      var blk = grid.querySelectorAll(".hex-bytes")[1];
+      var asc = grid.querySelectorAll(".hex-ascii")[1];
+      if (blk) blk.innerHTML = blk.textContent.replace(/\b40\b/, '<span class="hl">40</span>');
+      if (asc) asc.innerHTML = asc.textContent.replace(/@/, '<span class="hl">@</span>');
+    }, 1300 * k);
+
+    var fill = $("scanFill");
+    var count = $("scanCount");
+    setTimeout(function(){
+      if (fill) fill.style.width = "6%";
+      if (count) count.textContent = "0 bytes";
+    }, 1500 * k);
+
+    setTimeout(function(){
+      if (fill) fill.style.width = "34%";
+      if (count) count.textContent = "14,208 bytes scanned";
+    }, 1850 * k);
+
+    setTimeout(function(){
+      if (fill) fill.style.width = "71%";
+      if (count) count.textContent = "19,340 bytes scanned";
+    }, 2400 * k);
+
+    setTimeout(function(){
+      if (fill) fill.style.width = "100%";
+      if (count) count.textContent = "1,258,291 bytes \u00b7 25,796 hits \u00b7 1.4s";
+    }, 2900 * k);
+  }
+
+  var memSection = $("memory");
+  if (memSection && "IntersectionObserver" in window){
+    var memIO = new IntersectionObserver(function(entries){
+      entries.forEach(function(en){
+        if (!en.isIntersecting) return;
+        runMemory();
+        memIO.unobserve(en.target);
+      });
+    }, { threshold: 0.08, rootMargin: "0px 0px -60px 0px" });
+    memIO.observe(memSection);
+  } else {
+    runMemory();
+  }
+
+  var segDone = false;
+
+  function runSegments(){
+    if (segDone) return;
+    segDone = true;
+
+    var stack = $("segStack");
+    if (!stack) return;
+    stack.innerHTML = "";
+
+    for (var i = 0; i < 16; i++){
+      var seg = document.createElement("div");
+      seg.className = "seg";
+      var fill = document.createElement("div");
+      fill.className = "fill";
+      var idx = document.createElement("span");
+      idx.className = "idx";
+      idx.textContent = ("0" + (i + 1)).slice(-2);
+      seg.appendChild(fill);
+      seg.appendChild(idx);
+      stack.appendChild(seg);
+    }
+
+    var fills = all("#segStack .fill");
+    var doneEl = $("segDone");
+    var speedEl = $("segSpeed");
+    var k = reduce ? 0 : 1;
+
+    fills.forEach(function(f, i){
+      var target = 62 + Math.random() * 38;
+      setTimeout(function(){
+        f.style.transition = "width 1.35s cubic-bezier(.25,.6,.2,1)";
+        f.style.width = target.toFixed(1) + "%";
+      }, i * 46 * k);
+    });
+
+    if (speedEl){
+      speedEl.textContent = "0.0 MB/s";
+      var totalSpeed = 0;
+      var tick = 0;
+      var speedTimer = setInterval(function(){
+        tick += 1;
+        totalSpeed += 9.8 + Math.random() * 6.2;
+        speedEl.textContent = (totalSpeed / tick).toFixed(1) + " MB/s";
+        if (tick >= 14) clearInterval(speedTimer);
+      }, 92);
+    }
+
+    if (doneEl){
+      var filesDone = 0;
+      var fileTimer = setInterval(function(){
+        filesDone += 68 + Math.floor(Math.random() * 26);
+        if (filesDone > 1042) filesDone = 1042;
+        doneEl.textContent = filesDone + " / 1042 files";
+        if (filesDone >= 1042) clearInterval(fileTimer);
+      }, 96);
+    }
+  }
+
+  var downloadSection = $("download");
+  if (downloadSection && "IntersectionObserver" in window){
+    var segIO = new IntersectionObserver(function(entries){
+      entries.forEach(function(en){
+        if (!en.isIntersecting) return;
+        runSegments();
+        segIO.unobserve(en.target);
+      });
+    }, { threshold: 0.08, rootMargin: "0px 0px -60px 0px" });
+    segIO.observe(downloadSection);
+  } else {
+    runSegments();
+  }
+
+  var cmpDone = false;
+
+  function runCompare(){
+    if (cmpDone) return;
+    cmpDone = true;
+    var rows = all(".cmp-row");
+    var k = reduce ? 0 : 1;
+    for (var i = 0; i < 7; i++){
+      (function(i){
+        setTimeout(function(){
+          if (rows[i]) rows[i].classList.add("on");
+          if (rows[i + 7]) rows[i + 7].classList.add("on");
+        }, (i * 200) * k);
+      })(i);
+    }
+  }
+
+  var cmpSection = $("versions");
+  if (cmpSection && "IntersectionObserver" in window){
+    var cmpIO = new IntersectionObserver(function(entries){
+      entries.forEach(function(en){
+        if (!en.isIntersecting) return;
+        runCompare();
+        cmpIO.unobserve(en.target);
+      });
+    }, { threshold: 0.05, rootMargin: "0px 0px -60px 0px" });
+    cmpIO.observe(cmpSection);
+  } else {
+    runCompare();
+  }
+
+  var launchDone = false;
+
+  function setBar(pct){
+    var fill = $("barFill");
+    var label = $("barPct");
+    var step = $("barStep");
+    if (fill) fill.style.width = pct + "%";
+    if (label) label.textContent = pct + "%";
+    if (step){
+      if (pct < 30) step.textContent = "resolving libraries";
+      else if (pct < 60) step.textContent = "verifying assets";
+      else if (pct < 90) step.textContent = "building classpath";
+      else step.textContent = "starting process";
+    }
+  }
+
+  function runLaunch(){
+    if (launchDone) return;
+    launchDone = true;
+
+    var btn = $("launchBtn");
+    var rows = all("#log div");
+    var k = reduce ? 0 : 1;
+
+    if (btn){
+      setTimeout(function(){ btn.classList.add("press"); }, 600 * k);
+    }
+
+    var steps = [
+      { t: 1400, pct: 18, log: 0 },
+      { t: 2200, pct: 42, log: 1 },
+      { t: 3000, pct: 67, log: 2 },
+      { t: 3800, pct: 88, log: 3 },
+      { t: 4600, pct: 100, log: 4 }
+    ];
+
+    steps.forEach(function(s){
+      setTimeout(function(){
+        setBar(s.pct);
+        if (rows[s.log]) rows[s.log].classList.add("on");
+      }, s.t * k);
+    });
+  }
+
+  var launchSection = $("launch");
+  if (launchSection && "IntersectionObserver" in window){
+    var launchIO = new IntersectionObserver(function(entries){
+      entries.forEach(function(en){
+        if (!en.isIntersecting) return;
+        runLaunch();
+        launchIO.unobserve(en.target);
+      });
+    }, { threshold: 0.08, rootMargin: "0px 0px -60px 0px" });
+    launchIO.observe(launchSection);
+  } else {
+    runLaunch();
+  }
+
+})();
+</script>
+</body>
+</html>
